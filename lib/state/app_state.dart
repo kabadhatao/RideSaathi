@@ -24,6 +24,8 @@ class AppState extends ChangeNotifier {
   String? searchTo;
   DateTime? searchDate;
   int searchPassengers = 1;
+  /// 'all' | 'car' | 'bike'
+  String vehicleFilter = 'all';
 
   /// Shell bottom-nav tab index (0 Explore … 4 Profile).
   int shellIndex = 0;
@@ -153,6 +155,13 @@ class AppState extends ChangeNotifier {
     ]);
   }
 
+  void setVehicleFilter(String filter) {
+    if (filter != 'all' && filter != 'car' && filter != 'bike') return;
+    if (vehicleFilter == filter) return;
+    vehicleFilter = filter;
+    notifyListeners();
+  }
+
   List<RideModel> searchRides({
     String? from,
     String? to,
@@ -162,7 +171,9 @@ class AppState extends ChangeNotifier {
     bool verifiedOnly = false,
     bool womenOnly = false,
     bool instantBook = false,
+    String? vehicleType,
   }) {
+    final typeFilter = vehicleType ?? vehicleFilter;
     var results = _rides.where((ride) {
       final fromOk = from == null ||
           from.isEmpty ||
@@ -174,6 +185,7 @@ class AppState extends ChangeNotifier {
       final womenOk = !womenOnly || ride.womenOnly;
       final instantOk = !instantBook || ride.instantBook;
       final seatsOk = ride.seatsAvailable >= passengers;
+      final typeOk = typeFilter == 'all' || ride.vehicleType == typeFilter;
       final dateOk = date == null ||
           (ride.departureTime.year == date.year &&
               ride.departureTime.month == date.month &&
@@ -185,6 +197,7 @@ class AppState extends ChangeNotifier {
           womenOk &&
           instantOk &&
           seatsOk &&
+          typeOk &&
           dateOk;
     }).toList();
 
@@ -301,7 +314,11 @@ class AppState extends ChangeNotifier {
     required bool womenOnly,
     required bool instantBook,
     String driverNote = '',
+    String vehicleType = 'car',
+    bool helmetProvided = false,
   }) {
+    final isBike = vehicleType == 'bike';
+    final seats = isBike ? 1 : seatsTotal;
     final ride = RideModel(
       id: 'ride_${_uuid.v4().substring(0, 6)}',
       driverName: 'You',
@@ -317,16 +334,18 @@ class AppState extends ChangeNotifier {
       toPoint: toPoint,
       departureTime: departureTime,
       priceInr: priceInr,
-      seatsAvailable: seatsTotal,
-      seatsTotal: seatsTotal,
+      seatsAvailable: seats,
+      seatsTotal: seats,
       vibeTags: vibeTags,
       isVerified: true,
       womenOnly: womenOnly,
       instantBook: instantBook,
-      durationLabel: '~${(priceInr / 120).clamp(2, 10).toStringAsFixed(0)}h',
-      distanceKm: (priceInr * 0.55).roundToDouble(),
+      durationLabel: '~${(priceInr / (isBike ? 80 : 120)).clamp(1, 10).toStringAsFixed(0)}h',
+      distanceKm: (priceInr * (isBike ? 0.35 : 0.55)).roundToDouble(),
       driverNote: driverNote,
       publishedByMe: true,
+      vehicleType: isBike ? 'bike' : 'car',
+      helmetProvided: isBike && helmetProvided,
     );
     _rides.insert(0, ride);
 

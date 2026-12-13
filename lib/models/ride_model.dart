@@ -26,6 +26,9 @@ class RideModel {
   final String driverNote;
   final List<Review> reviews;
   final bool publishedByMe;
+  /// 'car' or 'bike'
+  final String vehicleType;
+  final bool helmetProvided;
 
   const RideModel({
     required this.id,
@@ -53,7 +56,12 @@ class RideModel {
     this.driverNote = '',
     this.reviews = const [],
     this.publishedByMe = false,
+    this.vehicleType = 'car',
+    this.helmetProvided = false,
   });
+
+  bool get isBike => vehicleType == 'bike';
+  bool get isCar => !isBike;
 
   RideModel copyWith({
     String? id,
@@ -81,6 +89,8 @@ class RideModel {
     String? driverNote,
     List<Review>? reviews,
     bool? publishedByMe,
+    String? vehicleType,
+    bool? helmetProvided,
   }) {
     return RideModel(
       id: id ?? this.id,
@@ -108,6 +118,8 @@ class RideModel {
       driverNote: driverNote ?? this.driverNote,
       reviews: reviews ?? this.reviews,
       publishedByMe: publishedByMe ?? this.publishedByMe,
+      vehicleType: vehicleType ?? this.vehicleType,
+      helmetProvided: helmetProvided ?? this.helmetProvided,
     );
   }
 }

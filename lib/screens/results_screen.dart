@@ -85,6 +85,11 @@ class _ResultsScreenState extends State<ResultsScreen> {
         : 'Anywhere';
     final to =
         (widget.initialTo?.isNotEmpty ?? false) ? widget.initialTo! : 'Anywhere';
+    final kindLabel = appState.vehicleFilter == 'bike'
+        ? 'bikes'
+        : appState.vehicleFilter == 'car'
+            ? 'cars'
+            : 'rides';
 
     return Scaffold(
       appBar: AppBar(
@@ -102,7 +107,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
                   ),
             ),
             Text(
-              '${rides.length} rides · ${widget.passengers} pax',
+              '${rides.length} $kindLabel · ${widget.passengers} pax',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AppColors.muted,
                   ),
@@ -264,26 +269,51 @@ class _RideCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
-                width: 46,
-                height: 46,
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.lime,
-                      AppColors.lime.withValues(alpha: 0.55),
-                    ],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  ride.driverInitials,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        color: AppColors.charcoal,
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    width: 46,
+                    height: 46,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [
+                          AppColors.lime,
+                          AppColors.lime.withValues(alpha: 0.55),
+                        ],
                       ),
-                ),
+                      borderRadius: BorderRadius.circular(16),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      ride.driverInitials,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: AppColors.charcoal,
+                          ),
+                    ),
+                  ),
+                  Positioned(
+                    right: -4,
+                    bottom: -4,
+                    child: Container(
+                      width: 22,
+                      height: 22,
+                      decoration: BoxDecoration(
+                        color: AppColors.charcoal,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: AppColors.card, width: 1.5),
+                      ),
+                      child: Icon(
+                        ride.isBike
+                            ? Icons.two_wheeler_rounded
+                            : Icons.directions_car_filled_rounded,
+                        size: 12,
+                        color: AppColors.lime,
+                      ),
+                    ),
+                  ),
+                ],
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -334,7 +364,7 @@ class _RideCard extends StatelessWidget {
                         ),
                   ),
                   Text(
-                    '/seat',
+                    ride.isBike ? '/pillion' : '/seat',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: AppColors.muted,
                         ),
@@ -419,7 +449,9 @@ class _RideCard extends StatelessWidget {
                           ),
                     ),
                     Text(
-                      '${ride.seatsAvailable} left',
+                      ride.isBike
+                          ? '1 Seat Only'
+                          : '${ride.seatsAvailable} left',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppColors.muted,
                             fontWeight: FontWeight.w600,
@@ -435,7 +467,45 @@ class _RideCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              ...ride.vibeTags.take(3).map(
+              if (ride.isBike) ...[
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.charcoal,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '1 Seat Only',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.lime,
+                        ),
+                  ),
+                ),
+                if (ride.helmetProvided)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.lime.withValues(alpha: 0.25),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: AppColors.lime.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Text(
+                      'Extra Helmet',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.charcoal,
+                          ),
+                    ),
+                  ),
+              ],
+              ...ride.vibeTags.take(ride.isBike ? 2 : 3).map(
                     (tag) => Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
@@ -470,20 +540,21 @@ class _RideCard extends StatelessWidget {
                         ),
                   ),
                 ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                decoration: BoxDecoration(
-                  color: AppColors.softGray,
-                  borderRadius: BorderRadius.circular(12),
+              if (!ride.isBike)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.softGray,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '${ride.seatsAvailable} seats left',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                  ),
                 ),
-                child: Text(
-                  '${ride.seatsAvailable} seats left',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                ),
-              ),
             ],
           ),
         ],

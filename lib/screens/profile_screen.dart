@@ -192,7 +192,7 @@ class _ProfileScreenState extends State<ProfileScreen>
       case 'About':
         showAppSheet(
           context: context,
-          title: 'About VibeRide',
+          title: 'About RideSaathi',
           body: 'Version 1.0.0 · Gen-Z carpooling for India · Prices in ₹',
           primaryLabel: 'Explore rides',
           onPrimary: () => state.setShellIndex(0),
@@ -1550,7 +1550,7 @@ class _AccountTab extends StatelessWidget {
             _AccountItem(
               icon: Icons.info_outline_rounded,
               accent: AppColors.muted,
-              title: 'About VibeRide',
+              title: 'About RideSaathi',
               subtitle: 'Version 1.0.0',
               onTap: () => onAction('About'),
             ),

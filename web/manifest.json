@@ -1,6 +1,6 @@
 {
-    "name": "viberide_app",
-    "short_name": "viberide_app",
+    "name": "RideSaathi",
+    "short_name": "RideSaathi",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

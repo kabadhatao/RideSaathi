@@ -31,6 +31,8 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   int _seats = 3;
   bool _womenOnly = false;
   bool _instantBook = true;
+  String _vehicleType = 'car';
+  bool _helmetProvided = true;
   final Set<String> _vibes = {'AC On', 'Good Playlist'};
 
   static const _vibeOptions = [
@@ -103,6 +105,7 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
       return;
     }
 
+    final isBike = _vehicleType == 'bike';
     context.read<AppState>().publishRide(
           fromCity: _fromCity.text.trim(),
           toCity: _toCity.text.trim(),
@@ -114,9 +117,9 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
               : _toPoint.text.trim(),
           departureTime: _departure,
           priceInr: price,
-          seatsTotal: _seats,
+          seatsTotal: isBike ? 1 : _seats,
           carModel: _carModel.text.trim().isEmpty
-              ? 'Car'
+              ? (isBike ? 'Bike' : 'Car')
               : _carModel.text.trim(),
           carColor: _carColor.text.trim().isEmpty
               ? '—'
@@ -125,6 +128,8 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
           womenOnly: _womenOnly,
           instantBook: _instantBook,
           driverNote: _driverNote.text.trim(),
+          vehicleType: _vehicleType,
+          helmetProvided: isBike && _helmetProvided,
         );
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -132,9 +137,11 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
         behavior: SnackBarBehavior.floating,
         backgroundColor: AppColors.charcoal,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        content: const Text(
-          'Ride published! Live on Explore now.',
-          style: TextStyle(
+        content: Text(
+          isBike
+              ? 'Bike ride published! Live on Explore now.'
+              : 'Ride published! Live on Explore now.',
+          style: const TextStyle(
             color: AppColors.lime,
             fontWeight: FontWeight.w700,
           ),
@@ -144,7 +151,35 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
 
     setState(() {
       _step = 0;
-      _price.text = '499';
+      _price.text = isBike ? '149' : '499';
+    });
+  }
+
+  void _setVehicleType(String type) {
+    if (_vehicleType == type) return;
+    setState(() {
+      _vehicleType = type;
+      if (type == 'bike') {
+        _seats = 1;
+        _carModel.text = 'Royal Enfield Classic 350';
+        _carColor.text = 'Desert Storm';
+        _price.text = '149';
+        _driverNote.text =
+            'Extra helmet ready · chill pace · flexible meetup near metro.';
+        _vibes
+          ..clear()
+          ..addAll({'No Smoking', 'Helmet Ready'});
+      } else {
+        _seats = 3;
+        _carModel.text = 'Hyundai Creta';
+        _carColor.text = 'Atlas White';
+        _price.text = '499';
+        _driverNote.text =
+            'AC on · soft playlist · flexible pickup near metro.';
+        _vibes
+          ..clear()
+          ..addAll({'AC On', 'Good Playlist'});
+      }
     });
   }
 
@@ -250,21 +285,35 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
         );
       case 1:
         return _CarStep(
+          vehicleType: _vehicleType,
+          onVehicleTypeChanged: _setVehicleType,
           carModel: _carModel,
           carColor: _carColor,
           seats: _seats,
           onSeatsChanged: (v) => setState(() => _seats = v),
           womenOnly: _womenOnly,
           instantBook: _instantBook,
+          helmetProvided: _helmetProvided,
           onWomenOnly: (v) => setState(() => _womenOnly = v),
           onInstantBook: (v) => setState(() => _instantBook = v),
+          onHelmetProvided: (v) => setState(() => _helmetProvided = v),
         );
       default:
         return _PriceStep(
           price: _price,
           driverNote: _driverNote,
           vibes: _vibes,
-          vibeOptions: _vibeOptions,
+          vibeOptions: _vehicleType == 'bike'
+              ? const [
+                  'Helmet Ready',
+                  'No Smoking',
+                  'Scenic',
+                  'Fast Lane',
+                  'Quiet Ride',
+                  'City Hop',
+                ]
+              : _vibeOptions,
+          isBike: _vehicleType == 'bike',
           onToggleVibe: (vibe) {
             setState(() {
               if (_vibes.contains(vibe)) {
@@ -285,7 +334,7 @@ class _StepperBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Route', 'Car', 'Price'];
+    const labels = ['Route', 'Vehicle', 'Price'];
     return Row(
       children: List.generate(3, (i) {
         final active = i <= step;
@@ -396,37 +445,83 @@ class _RouteStep extends StatelessWidget {
 
 class _CarStep extends StatelessWidget {
   const _CarStep({
+    required this.vehicleType,
+    required this.onVehicleTypeChanged,
     required this.carModel,
     required this.carColor,
     required this.seats,
     required this.onSeatsChanged,
     required this.womenOnly,
     required this.instantBook,
+    required this.helmetProvided,
     required this.onWomenOnly,
     required this.onInstantBook,
+    required this.onHelmetProvided,
   });
 
+  final String vehicleType;
+  final ValueChanged<String> onVehicleTypeChanged;
   final TextEditingController carModel;
   final TextEditingController carColor;
   final int seats;
   final ValueChanged<int> onSeatsChanged;
   final bool womenOnly;
   final bool instantBook;
+  final bool helmetProvided;
   final ValueChanged<bool> onWomenOnly;
   final ValueChanged<bool> onInstantBook;
+  final ValueChanged<bool> onHelmetProvided;
+
+  bool get _isBike => vehicleType == 'bike';
 
   @override
   Widget build(BuildContext context) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          'Vehicle type',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _VehicleTypeChip(
+                label: 'Car',
+                icon: Icons.directions_car_filled_rounded,
+                selected: !_isBike,
+                onTap: () => onVehicleTypeChanged('car'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _VehicleTypeChip(
+                label: 'Bike',
+                icon: Icons.two_wheeler_rounded,
+                selected: _isBike,
+                onTap: () => onVehicleTypeChanged('bike'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
         TextField(
           controller: carModel,
-          decoration: const InputDecoration(labelText: 'Car model (Creta / Nexon / Swift…)'),
+          decoration: InputDecoration(
+            labelText: _isBike
+                ? 'Bike model (RE Classic / Activa / MT-15…)'
+                : 'Car model (Creta / Nexon / Swift…)',
+          ),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: carColor,
-          decoration: const InputDecoration(labelText: 'Car color'),
+          decoration: InputDecoration(
+            labelText: _isBike ? 'Bike color' : 'Car color',
+          ),
         ),
         const SizedBox(height: 16),
         Container(
@@ -438,15 +533,30 @@ class _CarStep extends StatelessWidget {
           ),
           child: Row(
             children: [
-              Text(
-                'Seats to offer',
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _isBike ? 'Pillion seats' : 'Seats to offer',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
                     ),
+                    if (_isBike)
+                      Text(
+                        'Bikes are locked to 1 seat',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                      ),
+                  ],
+                ),
               ),
-              const Spacer(),
               IconButton(
-                onPressed: seats > 1 ? () => onSeatsChanged(seats - 1) : null,
+                onPressed: _isBike || seats <= 1
+                    ? null
+                    : () => onSeatsChanged(seats - 1),
                 icon: const Icon(Icons.remove_circle_outline),
               ),
               Text(
@@ -456,13 +566,25 @@ class _CarStep extends StatelessWidget {
                     ),
               ),
               IconButton(
-                onPressed: seats < 6 ? () => onSeatsChanged(seats + 1) : null,
+                onPressed: _isBike || seats >= 6
+                    ? null
+                    : () => onSeatsChanged(seats + 1),
                 icon: const Icon(Icons.add_circle_outline),
               ),
             ],
           ),
         ),
         const SizedBox(height: 12),
+        if (_isBike)
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Extra Helmet Available'),
+            subtitle: const Text('Show Extra Helmet tag on your ride'),
+            value: helmetProvided,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: onHelmetProvided,
+          ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
           title: const Text('Women-Only ride'),
@@ -486,6 +608,60 @@ class _CarStep extends StatelessWidget {
   }
 }
 
+class _VehicleTypeChip extends StatelessWidget {
+  const _VehicleTypeChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.charcoal : AppColors.card,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? AppColors.charcoal : AppColors.softGray,
+            ),
+            boxShadow: selected ? null : AppShadows.soft,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 20,
+                color: selected ? AppColors.lime : AppColors.charcoal,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: selected ? AppColors.lime : AppColors.charcoal,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PriceStep extends StatelessWidget {
   const _PriceStep({
     required this.price,
@@ -493,6 +669,7 @@ class _PriceStep extends StatelessWidget {
     required this.vibes,
     required this.vibeOptions,
     required this.onToggleVibe,
+    required this.isBike,
   });
 
   final TextEditingController price;
@@ -500,6 +677,7 @@ class _PriceStep extends StatelessWidget {
   final Set<String> vibes;
   final List<String> vibeOptions;
   final ValueChanged<String> onToggleVibe;
+  final bool isBike;
 
   @override
   Widget build(BuildContext context) {
@@ -509,8 +687,8 @@ class _PriceStep extends StatelessWidget {
         TextField(
           controller: price,
           keyboardType: TextInputType.number,
-          decoration: const InputDecoration(
-            labelText: 'Price per seat (₹)',
+          decoration: InputDecoration(
+            labelText: isBike ? 'Price for pillion (₹)' : 'Price per seat (₹)',
             prefixText: '₹ ',
           ),
         ),
@@ -572,7 +750,9 @@ class _PriceStep extends StatelessWidget {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
-            'Tip: Competitive fares for Delhi–Jaipur sit around ₹450–₹550.',
+            isBike
+                ? 'Tip: Bike hops in NCR usually land around ₹79–₹199. Longer highway runs ₹249–₹399.'
+                : 'Tip: Competitive fares for Delhi–Jaipur sit around ₹450–₹550.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Colors.white70,
                 ),

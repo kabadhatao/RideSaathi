@@ -220,7 +220,11 @@ class _RideDetailSheetState extends State<RideDetailSheet> {
                               color: AppColors.background,
                               borderRadius: BorderRadius.circular(14),
                             ),
-                            child: const Icon(Icons.directions_car_filled_rounded),
+                            child: Icon(
+                              ride.isBike
+                                  ? Icons.two_wheeler_rounded
+                                  : Icons.directions_car_filled_rounded,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Expanded(
@@ -241,6 +245,57 @@ class _RideDetailSheetState extends State<RideDetailSheet> {
                                       .bodySmall
                                       ?.copyWith(color: AppColors.muted),
                                 ),
+                                if (ride.isBike) ...[
+                                  const SizedBox(height: 6),
+                                  Wrap(
+                                    spacing: 6,
+                                    children: [
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: AppColors.charcoal,
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          '1 Seat Only',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color: AppColors.lime,
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                      ),
+                                      if (ride.helmetProvided)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 8,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.lime
+                                                .withValues(alpha: 0.25),
+                                            borderRadius:
+                                                BorderRadius.circular(10),
+                                          ),
+                                          child: Text(
+                                            'Extra Helmet',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w800,
+                                                ),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ],
                             ),
                           ),

@@ -156,11 +156,30 @@ class _HomeScreenState extends State<HomeScreen> {
                           .fadeIn(delay: 60.ms, duration: 520.ms)
                           .slideY(begin: 0.08, curve: Curves.easeOutCubic),
                       const SizedBox(height: AppSpacing.xl),
+                      _VehicleTypeToggle(
+                        value: context.watch<AppState>().vehicleFilter,
+                        onChanged: (v) {
+                          context.read<AppState>().setVehicleFilter(v);
+                          if (v == 'bike' && _passengers > 1) {
+                            setState(() => _passengers = 1);
+                          } else {
+                            setState(() {});
+                          }
+                        },
+                      )
+                          .animate()
+                          .fadeIn(delay: 90.ms, duration: 360.ms)
+                          .slideY(begin: 0.04, curve: Curves.easeOutCubic),
+                      const SizedBox(height: AppSpacing.sm),
                       _SearchPill(
                         fromController: _fromController,
                         toController: _toController,
                         date: _date,
                         passengers: _passengers,
+                        maxPassengers:
+                            context.watch<AppState>().vehicleFilter == 'bike'
+                                ? 1
+                                : 6,
                         onSwap: _swapCities,
                         onPickDate: _pickDate,
                         onPassengersChanged: (v) =>
@@ -224,7 +243,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       _SectionTitle(
-                        title: 'Why VibeRide',
+                        title: 'Why RideSaathi',
                         subtitle: 'Trust-first carpooling for Gen-Z India',
                       ),
                       const SizedBox(height: AppSpacing.sm),
@@ -303,7 +322,7 @@ class _Header extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'VibeRide',
+                'RideSaathi',
                 style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w900,
                       letterSpacing: -0.8,
@@ -542,12 +561,79 @@ class _HeroBanner extends StatelessWidget {
   }
 }
 
+class _VehicleTypeToggle extends StatelessWidget {
+  const _VehicleTypeToggle({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  static const _options = [
+    ('all', 'All', Icons.apps_rounded),
+    ('car', 'Car', Icons.directions_car_filled_rounded),
+    ('bike', 'Bike', Icons.two_wheeler_rounded),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: AppColors.hairline),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Row(
+        children: _options.map((opt) {
+          final selected = value == opt.$1;
+          return Expanded(
+            child: GestureDetector(
+              onTap: () => onChanged(opt.$1),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 220),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.charcoal : Colors.transparent,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      opt.$3,
+                      size: 16,
+                      color: selected ? AppColors.lime : AppColors.muted,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      opt.$2,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color: selected ? AppColors.lime : AppColors.muted,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
 class _SearchPill extends StatelessWidget {
   const _SearchPill({
     required this.fromController,
     required this.toController,
     required this.date,
     required this.passengers,
+    this.maxPassengers = 6,
     required this.onSwap,
     required this.onPickDate,
     required this.onPassengersChanged,
@@ -558,6 +644,7 @@ class _SearchPill extends StatelessWidget {
   final TextEditingController toController;
   final DateTime date;
   final int passengers;
+  final int maxPassengers;
   final VoidCallback onSwap;
   final VoidCallback onPickDate;
   final ValueChanged<int> onPassengersChanged;
@@ -732,11 +819,11 @@ class _SearchPill extends StatelessWidget {
                         ),
                         _MiniIconButton(
                           icon: Icons.add_rounded,
-                          enabled: passengers < 6,
+                          enabled: passengers < maxPassengers,
                           onTap: () => onPassengersChanged(passengers + 1),
                         ),
                         Text(
-                          'seats',
+                          maxPassengers == 1 ? 'seat' : 'seats',
                           style:
                               Theme.of(context).textTheme.labelSmall?.copyWith(
                                     color: AppColors.muted,
