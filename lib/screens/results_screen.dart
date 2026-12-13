@@ -16,12 +16,14 @@ class ResultsScreen extends StatefulWidget {
     this.initialTo,
     this.initialDate,
     this.passengers = 1,
+    this.recurringHint = false,
   });
 
   final String? initialFrom;
   final String? initialTo;
   final DateTime? initialDate;
   final int passengers;
+  final bool recurringHint;
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -32,6 +34,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
   bool _verified = false;
   bool _womenOnly = false;
   bool _instantBook = false;
+  bool _sameCompany = false;
+  bool _sortByMatch = true;
 
   void _createAlert() {
     if (!mounted) return;
@@ -78,6 +82,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
       verifiedOnly: _verified,
       womenOnly: _womenOnly,
       instantBook: _instantBook,
+      sameCompany: _sameCompany,
+      sortByMatch: _sortByMatch,
     );
 
     final from = (widget.initialFrom?.isNotEmpty ?? false)
@@ -85,11 +91,12 @@ class _ResultsScreenState extends State<ResultsScreen> {
         : 'Anywhere';
     final to =
         (widget.initialTo?.isNotEmpty ?? false) ? widget.initialTo! : 'Anywhere';
-    final kindLabel = appState.vehicleFilter == 'bike'
-        ? 'bikes'
-        : appState.vehicleFilter == 'car'
-            ? 'cars'
-            : 'rides';
+    final kindLabel = switch (appState.vehicleFilter) {
+      'bike' => 'bikes',
+      'car' => 'cars',
+      'cab' => 'cab-shares',
+      _ => 'rides',
+    };
 
     return Scaffold(
       appBar: AppBar(
@@ -124,6 +131,25 @@ class _ResultsScreenState extends State<ResultsScreen> {
       ),
       body: Column(
         children: [
+          if (widget.recurringHint)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.lime.withValues(alpha: 0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  'Showing commute matches · Recurring Mon–Fri preferred',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ),
           SizedBox(
             height: 48,
             child: ListView(
@@ -131,22 +157,83 @@ class _ResultsScreenState extends State<ResultsScreen> {
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 _FilterChip(
-                  label: 'Lowest Price',
-                  selected: _lowestPrice,
-                  onTap: () => setState(() => _lowestPrice = !_lowestPrice),
-                ),
-                _FilterChip(
-                  label: 'Verified',
+                  label: 'Verified Only',
                   selected: _verified,
                   icon: Icons.verified_rounded,
                   onTap: () => setState(() => _verified = !_verified),
                 ),
                 _FilterChip(
-                  label: 'Women-Only',
+                  label: 'Same Gender / Women',
                   selected: _womenOnly,
                   icon: Icons.favorite_rounded,
                   accent: AppColors.womenOnly,
                   onTap: () => setState(() => _womenOnly = !_womenOnly),
+                ),
+                _FilterChip(
+                  label: 'Same Company',
+                  selected: _sameCompany,
+                  icon: Icons.business_rounded,
+                  onTap: () => setState(() => _sameCompany = !_sameCompany),
+                ),
+                _FilterChip(
+                  label: 'Auto-Match',
+                  selected: appState.autoMatchEnabled,
+                  icon: Icons.auto_awesome_rounded,
+                  onTap: () {
+                    final next = !appState.autoMatchEnabled;
+                    appState.setAutoMatch(next);
+                    if (!mounted) return;
+                    if (next) {
+                      final pass = appState.autoMatchBestRide(
+                        from: widget.initialFrom,
+                        to: widget.initialTo,
+                        date: widget.initialDate,
+                        passengers: widget.passengers,
+                      );
+                      if (!mounted) return;
+                      if (pass != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            backgroundColor: AppColors.charcoal,
+                            content: Text(
+                              'Auto-Match booked · OTP ${pass.rideStartOtp}',
+                              style: const TextStyle(
+                                color: AppColors.lime,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        );
+                        Navigator.of(context).pop();
+                        appState.setShellIndex(2);
+                      } else {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('No instant Auto-Match yet.'),
+                          ),
+                        );
+                      }
+                    }
+                    setState(() {});
+                  },
+                ),
+                _FilterChip(
+                  label: 'Best Match',
+                  selected: _sortByMatch,
+                  icon: Icons.percent_rounded,
+                  onTap: () => setState(() {
+                    _sortByMatch = !_sortByMatch;
+                    if (_sortByMatch) _lowestPrice = false;
+                  }),
+                ),
+                _FilterChip(
+                  label: 'Lowest Price',
+                  selected: _lowestPrice,
+                  onTap: () => setState(() {
+                    _lowestPrice = !_lowestPrice;
+                    if (_lowestPrice) _sortByMatch = false;
+                  }),
                 ),
                 _FilterChip(
                   label: 'Instant Book',
@@ -307,7 +394,9 @@ class _RideCard extends StatelessWidget {
                       child: Icon(
                         ride.isBike
                             ? Icons.two_wheeler_rounded
-                            : Icons.directions_car_filled_rounded,
+                            : ride.isCab
+                                ? Icons.local_taxi_rounded
+                                : Icons.directions_car_filled_rounded,
                         size: 12,
                         color: AppColors.lime,
                       ),
@@ -346,10 +435,38 @@ class _RideCard extends StatelessWidget {
                       ],
                     ),
                     Text(
-                      '★ ${ride.rating.toStringAsFixed(1)} · ${ride.tripsCompleted} trips · ${ride.carModel}',
+                      '★ ${ride.rating.toStringAsFixed(1)} · ${ride.carModel}',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppColors.muted,
                           ),
+                    ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (ride.corporateVerified && ride.companyName != null)
+                          Text(
+                            'Corporate Verified • ${ride.companyName}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: AppColors.verified,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                        if (ride.dlRcVerified)
+                          Text(
+                            'DL & RC Verified',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(
+                                  color: AppColors.success,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                      ],
                     ),
                   ],
                 ),
@@ -357,6 +474,50 @@ class _RideCard extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 32,
+                          minHeight: 32,
+                        ),
+                        onPressed: () {
+                          context.read<AppState>().toggleFavoriteDriver(ride);
+                        },
+                        icon: Icon(
+                          context.watch<AppState>().isFavoriteDriver(
+                                    ride.driverName,
+                                  )
+                              ? Icons.favorite_rounded
+                              : Icons.favorite_border_rounded,
+                          size: 18,
+                          color: AppColors.womenOnly,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.lime,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Text(
+                          '${ride.matchPercent}% Match',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.charcoal,
+                                  ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Text(
                     '₹${ride.priceInr}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
@@ -364,16 +525,103 @@ class _RideCard extends StatelessWidget {
                         ),
                   ),
                   Text(
-                    ride.isBike ? '/pillion' : '/seat',
+                    '(${ride.pricePoints} Points)',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color: AppColors.muted,
+                          fontWeight: FontWeight.w600,
                         ),
                   ),
                 ],
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Icon(Icons.directions_walk_rounded,
+                  size: 14, color: AppColors.muted),
+              const SizedBox(width: 4),
+              Text(
+                '${ride.walkingDistanceM}m away',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: ride.instantBook
+                      ? AppColors.charcoal
+                      : AppColors.warning.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  ride.instantBook ? 'Instant Book' : 'Approval Needed',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: ride.instantBook
+                            ? AppColors.lime
+                            : AppColors.warning,
+                      ),
+                ),
+              ),
+              if (ride.isRecurring) ...[
+                const SizedBox(width: 8),
+                Icon(Icons.repeat_rounded, size: 14, color: AppColors.muted),
+              ],
+            ],
+          ),
+          if (ride.stopovers.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              ride.stopoversLabel,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (ride.prefersMusic)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Icon(Icons.music_note_rounded, size: 16),
+                ),
+              if (ride.noSmoking)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Icon(Icons.smoke_free_rounded, size: 16),
+                ),
+              if (ride.petsAllowed)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Icon(Icons.pets_rounded, size: 16),
+                ),
+              if (ride.acOn)
+                const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: Icon(Icons.ac_unit_rounded, size: 16),
+                ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  'Luggage ${ride.luggageSize}',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
@@ -587,7 +835,7 @@ class _EmptyResults extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Drivers often publish ~3 days before. Create an alert and we\'ll ping you.',
+              'Post a Ride Request so drivers can invite you, or create an alert.',
               textAlign: TextAlign.center,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: AppColors.muted,
@@ -595,6 +843,27 @@ class _EmptyResults extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             ElevatedButton.icon(
+              onPressed: () {
+                final state = context.read<AppState>();
+                state.postRideRequest(
+                  fromCity: state.searchFrom ?? 'Delhi',
+                  toCity: state.searchTo ?? 'Noida',
+                  when: state.searchDate ?? DateTime.now(),
+                  seats: state.searchPassengers,
+                  note: 'Posted from empty search results',
+                );
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('Ride request broadcast to nearby drivers'),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.campaign_rounded, size: 18),
+              label: const Text('Post a Ride Request'),
+            ),
+            const SizedBox(height: 10),
+            OutlinedButton.icon(
               onPressed: onAlert,
               icon: const Icon(Icons.notifications_active_rounded, size: 18),
               label: const Text('Create ride alert'),

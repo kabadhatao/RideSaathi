@@ -26,9 +26,27 @@ class RideModel {
   final String driverNote;
   final List<Review> reviews;
   final bool publishedByMe;
-  /// 'car' or 'bike'
+  /// 'car' | 'bike' | 'cab'
   final String vehicleType;
   final bool helmetProvided;
+  /// Route match percentage (0–100)
+  final int matchPercent;
+  /// Pickup walking distance in metres
+  final int walkingDistanceM;
+  final String? companyName;
+  final bool corporateVerified;
+  final bool isRecurring;
+  final List<String> stopovers;
+  final bool prefersMusic;
+  final bool noSmoking;
+  final bool petsAllowed;
+  final bool acOn;
+  /// 'S' | 'M' | 'L'
+  final String luggageSize;
+  final bool dlRcVerified;
+  final String? communityPool;
+  /// 'commute' | 'intercity'
+  final String tripMode;
 
   const RideModel({
     required this.id,
@@ -58,10 +76,31 @@ class RideModel {
     this.publishedByMe = false,
     this.vehicleType = 'car',
     this.helmetProvided = false,
+    this.matchPercent = 85,
+    this.walkingDistanceM = 250,
+    this.companyName,
+    this.corporateVerified = false,
+    this.isRecurring = false,
+    this.stopovers = const [],
+    this.prefersMusic = true,
+    this.noSmoking = true,
+    this.petsAllowed = false,
+    this.acOn = true,
+    this.luggageSize = 'M',
+    this.dlRcVerified = true,
+    this.communityPool,
+    this.tripMode = 'intercity',
   });
 
   bool get isBike => vehicleType == 'bike';
-  bool get isCar => !isBike;
+  bool get isCab => vehicleType == 'cab';
+  bool get isCar => vehicleType == 'car' || vehicleType == 'cab';
+
+  /// Fare shown as ₹ (Points) — 1 point ≈ ₹1 mock.
+  int get pricePoints => priceInr;
+
+  String get stopoversLabel =>
+      stopovers.isEmpty ? '' : 'Via ${stopovers.join(', ')}';
 
   RideModel copyWith({
     String? id,
@@ -91,6 +130,20 @@ class RideModel {
     bool? publishedByMe,
     String? vehicleType,
     bool? helmetProvided,
+    int? matchPercent,
+    int? walkingDistanceM,
+    String? companyName,
+    bool? corporateVerified,
+    bool? isRecurring,
+    List<String>? stopovers,
+    bool? prefersMusic,
+    bool? noSmoking,
+    bool? petsAllowed,
+    bool? acOn,
+    String? luggageSize,
+    bool? dlRcVerified,
+    String? communityPool,
+    String? tripMode,
   }) {
     return RideModel(
       id: id ?? this.id,
@@ -120,6 +173,20 @@ class RideModel {
       publishedByMe: publishedByMe ?? this.publishedByMe,
       vehicleType: vehicleType ?? this.vehicleType,
       helmetProvided: helmetProvided ?? this.helmetProvided,
+      matchPercent: matchPercent ?? this.matchPercent,
+      walkingDistanceM: walkingDistanceM ?? this.walkingDistanceM,
+      companyName: companyName ?? this.companyName,
+      corporateVerified: corporateVerified ?? this.corporateVerified,
+      isRecurring: isRecurring ?? this.isRecurring,
+      stopovers: stopovers ?? this.stopovers,
+      prefersMusic: prefersMusic ?? this.prefersMusic,
+      noSmoking: noSmoking ?? this.noSmoking,
+      petsAllowed: petsAllowed ?? this.petsAllowed,
+      acOn: acOn ?? this.acOn,
+      luggageSize: luggageSize ?? this.luggageSize,
+      dlRcVerified: dlRcVerified ?? this.dlRcVerified,
+      communityPool: communityPool ?? this.communityPool,
+      tripMode: tripMode ?? this.tripMode,
     );
   }
 }
@@ -144,6 +211,9 @@ class BookedPass {
     this.status = BookingStatus.confirmed,
     this.asPassenger = true,
   });
+
+  /// 4-digit Ride Start OTP (same as pickup PIN).
+  String get rideStartOtp => pickupPin;
 
   BookedPass copyWith({
     BookingStatus? status,
@@ -261,5 +331,76 @@ class PopularRoute {
     required this.to,
     required this.emoji,
     required this.label,
+  });
+}
+
+class WalletTxn {
+  final String id;
+  final String title;
+  final int amountInr;
+  final DateTime at;
+  final bool isCredit;
+
+  const WalletTxn({
+    required this.id,
+    required this.title,
+    required this.amountInr,
+    required this.at,
+    required this.isCredit,
+  });
+}
+
+class RideRequest {
+  final String id;
+  final String fromCity;
+  final String toCity;
+  final DateTime when;
+  final int seats;
+  final String note;
+  final DateTime createdAt;
+
+  const RideRequest({
+    required this.id,
+    required this.fromCity,
+    required this.toCity,
+    required this.when,
+    required this.seats,
+    required this.note,
+    required this.createdAt,
+  });
+}
+
+class CommunityPool {
+  final String id;
+  final String label;
+  final String subtitle;
+  /// business | school | favorite | park
+  final String iconKey;
+  final bool womenOnly;
+
+  const CommunityPool({
+    required this.id,
+    required this.label,
+    required this.subtitle,
+    required this.iconKey,
+    this.womenOnly = false,
+  });
+}
+
+class CommuteBuddy {
+  final String driverId;
+  final String name;
+  final String initials;
+  final String company;
+  final double rating;
+  final String routeLabel;
+
+  const CommuteBuddy({
+    required this.driverId,
+    required this.name,
+    required this.initials,
+    required this.company,
+    required this.rating,
+    required this.routeLabel,
   });
 }

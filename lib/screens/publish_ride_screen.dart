@@ -33,7 +33,24 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   bool _instantBook = true;
   String _vehicleType = 'car';
   bool _helmetProvided = true;
+  bool _isRecurring = false;
+  double _distanceKm = 280;
+  final List<String> _stopovers = [];
+  final _stopoverCtrl = TextEditingController();
+  bool _prefMusic = true;
+  bool _prefNoSmoking = true;
+  bool _prefPets = false;
+  bool _prefAc = true;
+  String _luggage = 'M';
   final Set<String> _vibes = {'AC On', 'Good Playlist'};
+
+  int get _suggestedFare {
+    final perKm = _vehicleType == 'bike' ? 1.8 : 2.4;
+    return (perKm * _distanceKm).round().clamp(
+          _vehicleType == 'bike' ? 49 : 149,
+          _vehicleType == 'bike' ? 499 : 999,
+        );
+  }
 
   static const _vibeOptions = [
     'AC On',
@@ -55,6 +72,7 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
     _carModel.dispose();
     _carColor.dispose();
     _driverNote.dispose();
+    _stopoverCtrl.dispose();
     super.dispose();
   }
 
@@ -130,6 +148,14 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
           driverNote: _driverNote.text.trim(),
           vehicleType: _vehicleType,
           helmetProvided: isBike && _helmetProvided,
+          isRecurring: _isRecurring,
+          distanceKm: _distanceKm,
+          stopovers: List<String>.from(_stopovers),
+          prefersMusic: _prefMusic,
+          noSmoking: _prefNoSmoking,
+          petsAllowed: _prefPets,
+          acOn: _prefAc,
+          luggageSize: _luggage,
         );
 
     ScaffoldMessenger.of(context).showSnackBar(
@@ -282,6 +308,19 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
           toPoint: _toPoint,
           departure: _departure,
           onPickDateTime: _pickDateTime,
+          isRecurring: _isRecurring,
+          onRecurringChanged: (v) => setState(() => _isRecurring = v),
+          stopovers: _stopovers,
+          stopoverCtrl: _stopoverCtrl,
+          onAddStopover: () {
+            final t = _stopoverCtrl.text.trim();
+            if (t.isEmpty) return;
+            setState(() {
+              _stopovers.add(t);
+              _stopoverCtrl.clear();
+            });
+          },
+          onRemoveStopover: (i) => setState(() => _stopovers.removeAt(i)),
         );
       case 1:
         return _CarStep(
@@ -297,6 +336,16 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
           onWomenOnly: (v) => setState(() => _womenOnly = v),
           onInstantBook: (v) => setState(() => _instantBook = v),
           onHelmetProvided: (v) => setState(() => _helmetProvided = v),
+          prefMusic: _prefMusic,
+          prefNoSmoking: _prefNoSmoking,
+          prefPets: _prefPets,
+          prefAc: _prefAc,
+          luggage: _luggage,
+          onPrefMusic: (v) => setState(() => _prefMusic = v),
+          onPrefNoSmoking: (v) => setState(() => _prefNoSmoking = v),
+          onPrefPets: (v) => setState(() => _prefPets = v),
+          onPrefAc: (v) => setState(() => _prefAc = v),
+          onLuggage: (v) => setState(() => _luggage = v),
         );
       default:
         return _PriceStep(
@@ -314,6 +363,15 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
                 ]
               : _vibeOptions,
           isBike: _vehicleType == 'bike',
+          distanceKm: _distanceKm,
+          suggestedFare: _suggestedFare,
+          onDistanceChanged: (v) => setState(() {
+            _distanceKm = v;
+            _price.text = '$_suggestedFare';
+          }),
+          onApplySuggested: () => setState(() {
+            _price.text = '$_suggestedFare';
+          }),
           onToggleVibe: (vibe) {
             setState(() {
               if (_vibes.contains(vibe)) {
@@ -377,6 +435,12 @@ class _RouteStep extends StatelessWidget {
     required this.toPoint,
     required this.departure,
     required this.onPickDateTime,
+    required this.isRecurring,
+    required this.onRecurringChanged,
+    required this.stopovers,
+    required this.stopoverCtrl,
+    required this.onAddStopover,
+    required this.onRemoveStopover,
   });
 
   final TextEditingController fromCity;
@@ -385,6 +449,12 @@ class _RouteStep extends StatelessWidget {
   final TextEditingController toPoint;
   final DateTime departure;
   final VoidCallback onPickDateTime;
+  final bool isRecurring;
+  final ValueChanged<bool> onRecurringChanged;
+  final List<String> stopovers;
+  final TextEditingController stopoverCtrl;
+  final VoidCallback onAddStopover;
+  final ValueChanged<int> onRemoveStopover;
 
   @override
   Widget build(BuildContext context) {
@@ -392,6 +462,43 @@ class _RouteStep extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Container(
+          padding: const EdgeInsets.all(4),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            border: Border.all(color: AppColors.hairline),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _PublishModeChip(
+                  label: 'One-Time',
+                  selected: !isRecurring,
+                  onTap: () => onRecurringChanged(false),
+                ),
+              ),
+              Expanded(
+                child: _PublishModeChip(
+                  label: 'Daily Recurring',
+                  selected: isRecurring,
+                  onTap: () => onRecurringChanged(true),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (isRecurring) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Runs Mon–Fri at the same departure time',
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+        const SizedBox(height: 16),
         TextField(controller: fromCity, decoration: const InputDecoration(labelText: 'From city')),
         const SizedBox(height: 12),
         TextField(controller: fromPoint, decoration: const InputDecoration(labelText: 'Pickup point')),
@@ -399,6 +506,49 @@ class _RouteStep extends StatelessWidget {
         TextField(controller: toCity, decoration: const InputDecoration(labelText: 'To city')),
         const SizedBox(height: 12),
         TextField(controller: toPoint, decoration: const InputDecoration(labelText: 'Drop point')),
+        const SizedBox(height: 16),
+        Text(
+          'Add Stopovers',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: stopoverCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'City / point (e.g. Sector 62)',
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            IconButton.filled(
+              onPressed: onAddStopover,
+              style: IconButton.styleFrom(
+                backgroundColor: AppColors.charcoal,
+                foregroundColor: AppColors.lime,
+              ),
+              icon: const Icon(Icons.add_rounded),
+            ),
+          ],
+        ),
+        if (stopovers.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (var i = 0; i < stopovers.length; i++)
+                InputChip(
+                  label: Text(stopovers[i]),
+                  onDeleted: () => onRemoveStopover(i),
+                ),
+            ],
+          ),
+        ],
         const SizedBox(height: 16),
         GestureDetector(
           onTap: onPickDateTime,
@@ -419,7 +569,7 @@ class _RouteStep extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Departure',
+                        isRecurring ? 'First departure (Mon–Fri)' : 'Departure',
                         style: Theme.of(context).textTheme.labelMedium?.copyWith(
                               color: AppColors.muted,
                             ),
@@ -443,6 +593,41 @@ class _RouteStep extends StatelessWidget {
   }
 }
 
+class _PublishModeChip extends StatelessWidget {
+  const _PublishModeChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.charcoal : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          label,
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                color: selected ? AppColors.lime : AppColors.muted,
+              ),
+        ),
+      ),
+    );
+  }
+}
+
 class _CarStep extends StatelessWidget {
   const _CarStep({
     required this.vehicleType,
@@ -457,6 +642,16 @@ class _CarStep extends StatelessWidget {
     required this.onWomenOnly,
     required this.onInstantBook,
     required this.onHelmetProvided,
+    required this.prefMusic,
+    required this.prefNoSmoking,
+    required this.prefPets,
+    required this.prefAc,
+    required this.luggage,
+    required this.onPrefMusic,
+    required this.onPrefNoSmoking,
+    required this.onPrefPets,
+    required this.onPrefAc,
+    required this.onLuggage,
   });
 
   final String vehicleType;
@@ -471,6 +666,16 @@ class _CarStep extends StatelessWidget {
   final ValueChanged<bool> onWomenOnly;
   final ValueChanged<bool> onInstantBook;
   final ValueChanged<bool> onHelmetProvided;
+  final bool prefMusic;
+  final bool prefNoSmoking;
+  final bool prefPets;
+  final bool prefAc;
+  final String luggage;
+  final ValueChanged<bool> onPrefMusic;
+  final ValueChanged<bool> onPrefNoSmoking;
+  final ValueChanged<bool> onPrefPets;
+  final ValueChanged<bool> onPrefAc;
+  final ValueChanged<String> onLuggage;
 
   bool get _isBike => vehicleType == 'bike';
 
@@ -603,6 +808,67 @@ class _CarStep extends StatelessWidget {
           activeTrackColor: AppColors.lime,
           onChanged: onInstantBook,
         ),
+        const SizedBox(height: 8),
+        Text(
+          'Ride preferences',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Music'),
+          value: prefMusic,
+          activeThumbColor: AppColors.charcoal,
+          activeTrackColor: AppColors.lime,
+          onChanged: onPrefMusic,
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('AC On'),
+          value: prefAc,
+          activeThumbColor: AppColors.charcoal,
+          activeTrackColor: AppColors.lime,
+          onChanged: onPrefAc,
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('No Smoking'),
+          value: prefNoSmoking,
+          activeThumbColor: AppColors.charcoal,
+          activeTrackColor: AppColors.lime,
+          onChanged: onPrefNoSmoking,
+        ),
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Pets OK'),
+          value: prefPets,
+          activeThumbColor: AppColors.charcoal,
+          activeTrackColor: AppColors.lime,
+          onChanged: onPrefPets,
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Luggage size',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: ['S', 'M', 'L'].map((size) {
+            final on = luggage == size;
+            return Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: ChoiceChip(
+                label: Text(size),
+                selected: on,
+                onSelected: (_) => onLuggage(size),
+                selectedColor: AppColors.lime,
+              ),
+            );
+          }).toList(),
+        ),
       ],
     ).animate().fadeIn().slideY(begin: 0.06);
   }
@@ -670,6 +936,10 @@ class _PriceStep extends StatelessWidget {
     required this.vibeOptions,
     required this.onToggleVibe,
     required this.isBike,
+    required this.distanceKm,
+    required this.suggestedFare,
+    required this.onDistanceChanged,
+    required this.onApplySuggested,
   });
 
   final TextEditingController price;
@@ -678,12 +948,77 @@ class _PriceStep extends StatelessWidget {
   final List<String> vibeOptions;
   final ValueChanged<String> onToggleVibe;
   final bool isBike;
+  final double distanceKm;
+  final int suggestedFare;
+  final ValueChanged<double> onDistanceChanged;
+  final VoidCallback onApplySuggested;
 
   @override
   Widget build(BuildContext context) {
+    final perKm = isBike ? 1.8 : 2.4;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        Text(
+          'Distance · ${distanceKm.toStringAsFixed(0)} km',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        Slider(
+          value: distanceKm.clamp(10, 600),
+          min: 10,
+          max: 600,
+          divisions: 59,
+          activeColor: AppColors.lime,
+          inactiveColor: AppColors.softGray,
+          label: '${distanceKm.round()} km',
+          onChanged: onDistanceChanged,
+        ),
+        Text(
+          'Fuel Split Calculator',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        const SizedBox(height: 8),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.hairline),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Fair INR / seat (zero commission)',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                    ),
+                    Text(
+                      '₹$suggestedFare · ~₹${perKm.toStringAsFixed(1)}/km',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              TextButton(
+                onPressed: onApplySuggested,
+                child: const Text('Apply'),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
         TextField(
           controller: price,
           keyboardType: TextInputType.number,
@@ -751,8 +1086,8 @@ class _PriceStep extends StatelessWidget {
           ),
           child: Text(
             isBike
-                ? 'Tip: Bike hops in NCR usually land around ₹79–₹199. Longer highway runs ₹249–₹399.'
-                : 'Tip: Competitive fares for Delhi–Jaipur sit around ₹450–₹550.',
+                ? 'Fuel-share tip: bikes ~₹1.5–₹2/km. NCR hops often ₹79–₹199.'
+                : 'Fuel-share tip: cars ~₹2–₹3/km. Delhi–Jaipur often ₹450–₹550.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Colors.white70,
                 ),

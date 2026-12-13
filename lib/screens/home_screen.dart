@@ -23,6 +23,9 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _date = DateTime.now();
   int _passengers = 1;
   double _parallax = 0;
+  /// 0 = Find Ride, 1 = Offer Ride
+  int _mode = 0;
+  bool _recurringCommute = false;
 
   @override
   void initState() {
@@ -56,14 +59,40 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _search({String? from, String? to}) {
+    if (_mode == 1) {
+      context.read<AppState>().setShellIndex(1);
+      return;
+    }
     final f = from ?? _fromController.text.trim();
     final t = to ?? _toController.text.trim();
-    context.read<AppState>().setSearch(
-          from: f.isEmpty ? null : f,
-          to: t.isEmpty ? null : t,
-          date: _date,
-          passengers: _passengers,
+    final state = context.read<AppState>();
+    state.setSearch(
+      from: f.isEmpty ? null : f,
+      to: t.isEmpty ? null : t,
+      date: _date,
+      passengers: _passengers,
+    );
+
+    if (state.autoMatchEnabled) {
+      final pass = state.autoMatchBestRide(
+        from: f.isEmpty ? null : f,
+        to: t.isEmpty ? null : t,
+        date: _date,
+        passengers: _passengers,
+      );
+      if (!mounted) return;
+      if (pass != null) {
+        showAppSnack(
+          context,
+          'Auto-Match · ${pass.ride.fromCity} → ${pass.ride.toCity} · OTP ${pass.rideStartOtp}',
         );
+        state.setShellIndex(2);
+        return;
+      }
+      showAppSnack(context, 'No instant match yet — showing all rides.');
+    }
+
+    if (!mounted) return;
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) => ResultsScreen(
@@ -71,6 +100,7 @@ class _HomeScreenState extends State<HomeScreen> {
           initialTo: t,
           initialDate: _date,
           passengers: _passengers,
+          recurringHint: _recurringCommute,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
@@ -91,11 +121,46 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _applyCommute({required bool toOffice}) {
+    final state = context.read<AppState>();
+    if (toOffice) {
+      _fromController.text = state.homeCity;
+      _toController.text = state.officeCity;
+    } else {
+      _fromController.text = state.officeCity;
+      _toController.text = state.homeCity;
+    }
+    setState(() {});
+  }
+
   void _swapCities() {
     final temp = _fromController.text;
     _fromController.text = _toController.text;
     _toController.text = temp;
     setState(() {});
+  }
+
+  void _postRideRequest() {
+    final from = _fromController.text.trim().isEmpty
+        ? context.read<AppState>().homeCity
+        : _fromController.text.trim();
+    final to = _toController.text.trim().isEmpty
+        ? context.read<AppState>().officeCity
+        : _toController.text.trim();
+    context.read<AppState>().postRideRequest(
+          fromCity: from,
+          toCity: to,
+          when: _date,
+          seats: _passengers,
+          note: _recurringCommute
+              ? 'Recurring Mon–Fri commute request'
+              : 'Looking for a seat — drivers can invite me',
+        );
+    if (!mounted) return;
+    showAppSnack(
+      context,
+      'Ride request live · $from → $to · drivers can invite you',
+    );
   }
 
   @override
@@ -139,23 +204,27 @@ class _HomeScreenState extends State<HomeScreen> {
                           .animate()
                           .fadeIn(duration: 420.ms)
                           .slideY(begin: -0.12, curve: Curves.easeOutCubic),
-                      const SizedBox(height: AppSpacing.xl),
+                      const SizedBox(height: AppSpacing.md),
                       Transform.translate(
-                        offset: Offset(0, -heroOffset * 0.35),
+                        offset: Offset(0, -heroOffset * 0.2),
                         child: Transform.scale(
                           scale: heroScale,
                           alignment: Alignment.topCenter,
-                          child: _HeroBanner(
-                            parallax: _parallax,
-                            onExplore: () =>
-                                _search(from: 'Delhi', to: 'Jaipur'),
+                          child: _ModeSwitch(
+                            mode: _mode,
+                            onChanged: (m) {
+                              setState(() => _mode = m);
+                              if (m == 1) {
+                                context.read<AppState>().setShellIndex(1);
+                              }
+                            },
                           ),
                         ),
                       )
                           .animate()
-                          .fadeIn(delay: 60.ms, duration: 520.ms)
-                          .slideY(begin: 0.08, curve: Curves.easeOutCubic),
-                      const SizedBox(height: AppSpacing.xl),
+                          .fadeIn(delay: 40.ms, duration: 360.ms)
+                          .slideY(begin: 0.05, curve: Curves.easeOutCubic),
+                      const SizedBox(height: AppSpacing.sm),
                       _VehicleTypeToggle(
                         value: context.watch<AppState>().vehicleFilter,
                         onChanged: (v) {
@@ -168,8 +237,32 @@ class _HomeScreenState extends State<HomeScreen> {
                         },
                       )
                           .animate()
-                          .fadeIn(delay: 90.ms, duration: 360.ms)
+                          .fadeIn(delay: 70.ms, duration: 360.ms)
                           .slideY(begin: 0.04, curve: Curves.easeOutCubic),
+                      const SizedBox(height: AppSpacing.sm),
+                      _TripModeToggle(
+                        value: context.watch<AppState>().tripMode,
+                        onChanged: (m) =>
+                            context.read<AppState>().setTripMode(m),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _CommunityPoolsRow(
+                        selected: context.watch<AppState>().communityFilter,
+                        onSelect: (id) =>
+                            context.read<AppState>().setCommunityFilter(id),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
+                      _CommuteShortcuts(
+                        homeLabel: context.watch<AppState>().homeLabel,
+                        officeLabel: context.watch<AppState>().officeLabel,
+                        recurring: _recurringCommute,
+                        onHomeToOffice: () => _applyCommute(toOffice: true),
+                        onOfficeToHome: () => _applyCommute(toOffice: false),
+                        onRecurringChanged: (v) =>
+                            setState(() => _recurringCommute = v),
+                      )
+                          .animate()
+                          .fadeIn(delay: 90.ms, duration: 360.ms),
                       const SizedBox(height: AppSpacing.sm),
                       _SearchPill(
                         fromController: _fromController,
@@ -180,6 +273,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             context.watch<AppState>().vehicleFilter == 'bike'
                                 ? 1
                                 : 6,
+                        searchLabel: _mode == 1 ? 'Offer a ride' : 'Find rides',
                         onSwap: _swapCities,
                         onPickDate: _pickDate,
                         onPassengersChanged: (v) =>
@@ -192,6 +286,23 @@ class _HomeScreenState extends State<HomeScreen> {
                             begin: const Offset(0.97, 0.97),
                             curve: Curves.easeOutCubic,
                           ),
+                      const SizedBox(height: AppSpacing.sm),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: _postRideRequest,
+                          icon: const Icon(Icons.campaign_rounded),
+                          label: const Text('Post a Ride Request'),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.charcoal,
+                            side: const BorderSide(color: AppColors.softGray),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                        ),
+                      ),
                       const SizedBox(height: AppSpacing.xl),
                       _SectionTitle(
                         title: 'Popular routes',
@@ -402,161 +513,383 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _HeroBanner extends StatelessWidget {
-  const _HeroBanner({required this.parallax, required this.onExplore});
+class _ModeSwitch extends StatelessWidget {
+  const _ModeSwitch({required this.mode, required this.onChanged});
 
-  final double parallax;
-  final VoidCallback onExplore;
+  final int mode;
+  final ValueChanged<int> onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final floatY = (parallax * 0.07).clamp(-10.0, 10.0);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        border: Border.all(color: AppColors.hairline),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Row(
+        children: [
+          _modeSeg(
+            context,
+            label: 'Find Ride',
+            icon: Icons.search_rounded,
+            selected: mode == 0,
+            onTap: () => onChanged(0),
+          ),
+          _modeSeg(
+            context,
+            label: 'Offer Ride',
+            icon: Icons.add_road_rounded,
+            selected: mode == 1,
+            onTap: () => onChanged(1),
+          ),
+        ],
+      ),
+    );
+  }
 
-    return Tilt3DCard(
-      maxTilt: 0.10,
-      borderRadius: AppRadii.xxl,
-      shadows: AppShadows.lift,
-      backgroundColor: AppColors.charcoal,
-      child: SizedBox(
-        height: 210,
-        child: Stack(
-          clipBehavior: Clip.none,
+  Widget _modeSeg(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return Expanded(
+      child: GestureDetector(
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.charcoal : Colors.transparent,
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 17,
+                color: selected ? AppColors.lime : AppColors.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: selected ? AppColors.lime : AppColors.muted,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CommuteShortcuts extends StatelessWidget {
+  const _CommuteShortcuts({
+    required this.homeLabel,
+    required this.officeLabel,
+    required this.recurring,
+    required this.onHomeToOffice,
+    required this.onOfficeToHome,
+    required this.onRecurringChanged,
+  });
+
+  final String homeLabel;
+  final String officeLabel;
+  final bool recurring;
+  final VoidCallback onHomeToOffice;
+  final VoidCallback onOfficeToHome;
+  final ValueChanged<bool> onRecurringChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Row(
           children: [
-            Positioned.fill(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadii.xxl),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      AppColors.charcoal,
-                      const Color(0xFF1E293B),
-                      AppColors.charcoal,
-                    ],
-                  ),
-                ),
+            Expanded(
+              child: _CommuteChip(
+                icon: Icons.home_rounded,
+                label: 'Home → Office',
+                subtitle: homeLabel,
+                onTap: onHomeToOffice,
               ),
             ),
-            Positioned(
-              right: -28 + floatY,
-              top: -40 - floatY,
-              child: Container(
-                width: 180,
-                height: 180,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: RadialGradient(
-                    colors: [
-                      AppColors.lime.withValues(alpha: 0.42),
-                      AppColors.lime.withValues(alpha: 0.0),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 18 + floatY * 0.4,
-              bottom: -18,
-              child: Transform.translate(
-                offset: Offset(0, -floatY),
-                child: Icon(
-                  Icons.directions_car_filled_rounded,
-                  size: 110,
-                  color: AppColors.lime.withValues(alpha: 0.12),
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.lime.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(AppRadii.pill),
-                      border: Border.all(
-                        color: AppColors.lime.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    child: Text(
-                      'TRENDING TODAY',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: AppColors.lime,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.1,
-                          ),
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    'Delhi → Jaipur',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.6,
-                        ),
-                  ),
-                  const SizedBox(height: 6),
-                  RichText(
-                    text: TextSpan(
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: Colors.white.withValues(alpha: 0.72),
-                            fontWeight: FontWeight.w500,
-                          ),
-                      children: const [
-                        TextSpan(
-                          text: 'From ₹499',
-                          style: TextStyle(
-                            color: AppColors.lime,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        TextSpan(text: '  ·  Verified  ·  Instant book'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Material(
-                    color: AppColors.lime,
-                    borderRadius: BorderRadius.circular(14),
-                    child: InkWell(
-                      onTap: onExplore,
-                      borderRadius: BorderRadius.circular(14),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 12,
-                        ),
-                        child: Text(
-                          'Explore rides',
-                          style:
-                              Theme.of(context).textTheme.labelLarge?.copyWith(
-                                    color: AppColors.charcoal,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                        ),
-                      ),
-                    ),
-                  )
-                      .animate()
-                      .scaleXY(
-                        begin: 0.97,
-                        end: 1,
-                        duration: 560.ms,
-                        curve: Curves.easeOutBack,
-                      ),
-                ],
+            const SizedBox(width: 10),
+            Expanded(
+              child: _CommuteChip(
+                icon: Icons.apartment_rounded,
+                label: 'Office → Home',
+                subtitle: officeLabel,
+                onTap: onOfficeToHome,
               ),
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        Material(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(16),
+          child: SwitchListTile.adaptive(
+            contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+            dense: true,
+            title: Text(
+              'Recurring (Mon–Fri)',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            subtitle: Text(
+              'Daily commute schedule',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
+            ),
+            value: recurring,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: onRecurringChanged,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CommuteChip extends StatelessWidget {
+  const _CommuteChip({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.card,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(16),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.hairline),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  color: AppColors.lime.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(icon, size: 18, color: AppColors.charcoal),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: AppColors.muted,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
+    );
+  }
+}
+
+class _TripModeToggle extends StatelessWidget {
+  const _TripModeToggle({required this.value, required this.onChanged});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: _SegTile(
+            label: 'Daily Commute',
+            icon: Icons.work_outline_rounded,
+            selected: value == 'commute',
+            onTap: () => onChanged('commute'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SegTile(
+            label: 'Intercity',
+            icon: Icons.alt_route_rounded,
+            selected: value == 'intercity',
+            onTap: () => onChanged('intercity'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SegTile extends StatelessWidget {
+  const _SegTile({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.charcoal : AppColors.card,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppColors.charcoal : AppColors.hairline,
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                icon,
+                size: 16,
+                color: selected ? AppColors.lime : AppColors.muted,
+              ),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: selected ? AppColors.lime : AppColors.muted,
+                      ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CommunityPoolsRow extends StatelessWidget {
+  const _CommunityPoolsRow({
+    required this.selected,
+    required this.onSelect,
+  });
+
+  final String? selected;
+  final ValueChanged<String> onSelect;
+
+  IconData _icon(String key) => switch (key) {
+        'school' => Icons.school_rounded,
+        'favorite' => Icons.favorite_rounded,
+        'park' => Icons.park_rounded,
+        _ => Icons.business_rounded,
+      };
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Community Pools',
+          style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 42,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            itemCount: AppState.communityPools.length,
+            separatorBuilder: (context, index) => const SizedBox(width: 8),
+            itemBuilder: (context, i) {
+              final pool = AppState.communityPools[i];
+              final isOn = selected == pool.id;
+              return Material(
+                color: isOn ? AppColors.lime : AppColors.card,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: InkWell(
+                  onTap: () => onSelect(pool.id),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(
+                        color: isOn ? AppColors.lime : AppColors.softGray,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(_icon(pool.iconKey), size: 16),
+                        const SizedBox(width: 6),
+                        Text(
+                          pool.label,
+                          style:
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
     );
   }
 }
@@ -574,6 +907,7 @@ class _VehicleTypeToggle extends StatelessWidget {
     ('all', 'All', Icons.apps_rounded),
     ('car', 'Car', Icons.directions_car_filled_rounded),
     ('bike', 'Bike', Icons.two_wheeler_rounded),
+    ('cab', 'Cab', Icons.local_taxi_rounded),
   ];
 
   @override
@@ -600,20 +934,21 @@ class _VehicleTypeToggle extends StatelessWidget {
                   color: selected ? AppColors.charcoal : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
                       opt.$3,
-                      size: 16,
+                      size: 15,
                       color: selected ? AppColors.lime : AppColors.muted,
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(height: 2),
                     Text(
                       opt.$2,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
                             fontWeight: FontWeight.w800,
                             color: selected ? AppColors.lime : AppColors.muted,
+                            fontSize: 11,
                           ),
                     ),
                   ],
@@ -634,6 +969,7 @@ class _SearchPill extends StatelessWidget {
     required this.date,
     required this.passengers,
     this.maxPassengers = 6,
+    this.searchLabel = 'Find rides',
     required this.onSwap,
     required this.onPickDate,
     required this.onPassengersChanged,
@@ -645,6 +981,7 @@ class _SearchPill extends StatelessWidget {
   final DateTime date;
   final int passengers;
   final int maxPassengers;
+  final String searchLabel;
   final VoidCallback onSwap;
   final VoidCallback onPickDate;
   final ValueChanged<int> onPassengersChanged;
@@ -835,18 +1172,22 @@ class _SearchPill extends StatelessWidget {
                   ),
                   _BounceButton(
                     onTap: onSearch,
-                    child: Container(
-                      width: 48,
-                      height: 48,
-                      decoration: BoxDecoration(
-                        color: AppColors.charcoal,
-                        borderRadius: BorderRadius.circular(16),
-                        boxShadow: AppShadows.soft,
-                      ),
-                      child: const Icon(
-                        Icons.search_rounded,
-                        color: AppColors.lime,
-                        size: 22,
+                    child: Semantics(
+                      label: searchLabel,
+                      button: true,
+                      child: Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color: AppColors.charcoal,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: AppShadows.soft,
+                        ),
+                        child: const Icon(
+                          Icons.search_rounded,
+                          color: AppColors.lime,
+                          size: 22,
+                        ),
                       ),
                     ),
                   ),

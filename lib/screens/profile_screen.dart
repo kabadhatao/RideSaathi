@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import 'wallet_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -111,13 +112,9 @@ class _ProfileScreenState extends State<ProfileScreen>
         );
         return;
       case 'Payment methods':
-        showAppSheet(
-          context: context,
-          title: 'Payment methods',
-          body: 'UPI, cards, and net banking. Default: UPI (₹).',
-          primaryLabel: 'Add UPI ID',
-          onPrimary: () => showAppSnack(context, 'UPI linked (demo)'),
-          secondaryLabel: 'Close',
+      case 'Open wallet':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const WalletScreen()),
         );
         return;
       case 'Ride receipts':
@@ -1004,6 +1001,8 @@ class _AboutYouTab extends StatelessWidget {
         ).animate().fadeIn(delay: 90.ms),
 
         const SizedBox(height: AppSpacing.xl),
+        const _EcoImpactCard(),
+        const SizedBox(height: AppSpacing.xl),
         _AboutYouSection(onAction: onAction),
         const SizedBox(height: AppSpacing.xl),
         _VehicleSection(onAction: onAction),
@@ -1112,6 +1111,188 @@ class _AboutYouTab extends StatelessWidget {
           ),
         ).animate().fadeIn(delay: 160.ms),
       ],
+    );
+  }
+}
+
+class _EcoImpactCard extends StatelessWidget {
+  const _EcoImpactCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Eco-Impact',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w900,
+                letterSpacing: -0.4,
+              ),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Your shared miles, saved money & CO₂',
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: AppColors.muted,
+              ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [
+                AppColors.charcoal,
+                AppColors.charcoal.withValues(alpha: 0.92),
+              ],
+            ),
+            borderRadius: BorderRadius.circular(AppRadii.xl),
+            boxShadow: AppShadows.card,
+          ),
+          child: Column(
+            children: [
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: AppColors.lime.withValues(alpha: 0.18),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.eco_rounded, color: AppColors.lime, size: 18),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Green Karma · ${state.greenKarmaBadge}',
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: AppColors.lime,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  _EcoStat(
+                    label: '₹ Saved',
+                    value: '₹${state.ecoMoneySavedInr}',
+                  ),
+                  _EcoStat(
+                    label: 'CO₂ Saved',
+                    value: '${state.ecoCo2SavedKg.toStringAsFixed(1)} kg',
+                  ),
+                  _EcoStat(
+                    label: 'Trees eq.',
+                    value: state.ecoTreesSaved.toStringAsFixed(1),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '${state.ecoTotalRides} shared rides · GreenCar impact',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Colors.white60,
+                    ),
+              ),
+            ],
+          ),
+        ).animate().fadeIn(delay: 80.ms),
+        const SizedBox(height: 14),
+        Text(
+          'My Commute Buddies',
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+              ),
+        ),
+        const SizedBox(height: 8),
+        ...state.commuteBuddies.map(
+          (b) => Container(
+            margin: const EdgeInsets.only(bottom: 8),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.hairline),
+            ),
+            child: Row(
+              children: [
+                CircleAvatar(
+                  backgroundColor: AppColors.lime,
+                  foregroundColor: AppColors.charcoal,
+                  child: Text(
+                    b.initials,
+                    style: const TextStyle(fontWeight: FontWeight.w900),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        b.name,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      Text(
+                        '${b.company} · ${b.routeLabel} · ★ ${b.rating}',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.muted,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.favorite_rounded,
+                    color: AppColors.womenOnly, size: 18),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _EcoStat extends StatelessWidget {
+  const _EcoStat({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        children: [
+          Text(
+            value,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: AppColors.lime,
+                  fontWeight: FontWeight.w900,
+                ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Colors.white70,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1469,8 +1650,16 @@ class _AccountTab extends StatelessWidget {
           subtitle: 'UPI-first · GST ready',
           items: [
             _AccountItem(
-              icon: Icons.account_balance_wallet_outlined,
+              icon: Icons.account_balance_wallet_rounded,
               accent: AppColors.lime,
+              title: 'RideSaathi Wallet',
+              subtitle:
+                  '₹${context.watch<AppState>().walletBalanceInr} · ${context.watch<AppState>().walletPoints} Points',
+              onTap: () => onAction('Open wallet'),
+            ),
+            _AccountItem(
+              icon: Icons.account_balance_wallet_outlined,
+              accent: AppColors.verified,
               title: 'Payment methods',
               subtitle: 'UPI · cards · net banking',
               onTap: () => onAction('Payment methods'),
