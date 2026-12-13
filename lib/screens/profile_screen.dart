@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
@@ -88,33 +90,127 @@ class _ProfileScreenState extends State<ProfileScreen>
           body:
               'Upload Aadhaar / DL to unlock the Verified badge. Takes about 2 minutes.',
           primaryLabel: 'Start verification',
-          onPrimary: () =>
-              showAppSnack(context, 'Verification started · check Inbox'),
+          onPrimary: () {
+            state.setVerification(govtId: true);
+            showAppSnack(context, 'Govt ID verified (demo)');
+          },
           secondaryLabel: 'Not now',
         );
         return;
       case 'Confirm email':
         showAppSheet(
           context: context,
-          title: 'Confirm email',
-          body: 'We\'ll send a code to cwt.npci@gmail.com',
-          primaryLabel: 'Send code',
-          onPrimary: () => showAppSnack(context, 'Code sent to email'),
+          title: 'Work / College Email',
+          body: 'Confirm your Infosys / campus email for Corporate Verified.',
+          primaryLabel: 'Verify email',
+          onPrimary: () {
+            state.setVerification(workEmail: true);
+            showAppSnack(context, 'Work email verified');
+          },
         );
         return;
       case 'Confirm phone':
         showAppSheet(
           context: context,
-          title: 'Confirm phone number',
-          body: 'Add your mobile number for pickup OTPs and safety alerts.',
-          primaryLabel: 'Add number',
-          onPrimary: () => showAppSnack(context, 'OTP flow opened (demo)'),
+          title: 'Phone & Selfie',
+          body: 'Add mobile + quick selfie for pickup OTPs and safety.',
+          primaryLabel: 'Verify now',
+          onPrimary: () {
+            state.setVerification(phoneSelfie: true);
+            showAppSnack(context, 'Phone & selfie verified (demo)');
+          },
         );
         return;
-      case 'Payment methods':
+      case 'Verify RC':
+        showAppSheet(
+          context: context,
+          title: 'RC Verified',
+          body: 'Upload RC photo for your garage vehicles.',
+          primaryLabel: 'Upload RC',
+          onPrimary: () {
+            state.setVerification(rc: true);
+            showAppSnack(context, 'RC verified (demo)');
+          },
+        );
+        return;
+      case 'Redeem vouchers':
+        showAppSheet(
+          context: context,
+          title: 'Redeem Fuel Vouchers',
+          body:
+              'Convert Points to Indian Oil / HPCL e-vouchers. 500 Points = ₹50 voucher (demo).',
+          primaryLabel: 'Redeem 500 Points',
+          onPrimary: () => showAppSnack(context, 'Fuel voucher added to wallet'),
+          secondaryLabel: 'Later',
+        );
+        return;
+      case 'Refer & Earn':
+        showAppSheet(
+          context: context,
+          title: 'Refer & Earn ₹100',
+          body:
+              'Share code ${state.referralCode}. You + friend both get ₹100 wallet credit after first ride.',
+          primaryLabel: 'Copy code',
+          onPrimary: () {
+            final code = state.referralCode;
+            Clipboard.setData(ClipboardData(text: code));
+            showAppSnack(context, 'Copied $code');
+          },
+          secondaryLabel: 'Close',
+        );
+        return;
+      case 'SOS contacts':
+        _showSosContactsSheet();
+        return;
+      case 'Saved routes':
+        showAppSheet(
+          context: context,
+          title: 'Saved Routes',
+          body:
+              '${state.homeLabel} ↔ ${state.officeLabel}\nTap Home → Office on Explore for 1-tap commute search.',
+          primaryLabel: 'Go to Explore',
+          onPrimary: () => state.setShellIndex(0),
+        );
+        return;
+      case 'Help support':
+        showAppSheet(
+          context: context,
+          title: '24×7 Help & Safety Support',
+          body:
+              'Safety line, booking help, and refunds. Chat with us or call the masked safety desk.',
+          primaryLabel: 'Open Inbox',
+          onPrimary: () => state.setShellIndex(3),
+          secondaryLabel: 'Close',
+        );
+        return;
+      case 'Terms':
+        showAppSheet(
+          context: context,
+          title: 'Terms & Privacy',
+          body:
+              'RideSaathi Terms of Use · Privacy Policy · Community guidelines. Last updated Dec 2026.',
+          primaryLabel: 'Got it',
+        );
+        return;
       case 'Open wallet':
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const WalletScreen()),
+        );
+        return;
+      case 'Payment methods':
+        showAppSheet(
+          context: context,
+          title: 'Payment methods',
+          body: 'UPI, cards, and net banking. Default: UPI (₹).',
+          primaryLabel: 'Add UPI ID',
+          onPrimary: () => showAppSnack(context, 'UPI linked (demo)'),
+          secondaryLabel: 'Open wallet',
+          onSecondary: () {
+            if (!context.mounted) return;
+            Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const WalletScreen()),
+            );
+          },
         );
         return;
       case 'Ride receipts':
@@ -373,13 +469,12 @@ class _ProfileScreenState extends State<ProfileScreen>
     if (!mounted) return;
     final state = context.read<AppState>();
     final options = const [
-      'AC On',
-      'Good Playlist',
-      'Quiet Ride',
+      'Music',
+      'Chattiness',
       'No Smoking',
-      'Pet Friendly',
-      'Snacks OK',
-      'Charging Ports',
+      'Pets OK',
+      'AC On',
+      'Quiet Ride',
       'Women-Friendly',
     ];
     var selected = Set<String>.from(state.travelPreferences);
@@ -481,12 +576,17 @@ class _ProfileScreenState extends State<ProfileScreen>
   void _showVehicleSheet({required bool editing}) {
     if (!mounted) return;
     final state = context.read<AppState>();
-    final modelCtrl =
-        TextEditingController(text: state.vehicleModel ?? 'Hyundai Creta');
-    final colorCtrl =
-        TextEditingController(text: state.vehicleColor ?? 'Atlas White');
-    final plateCtrl =
-        TextEditingController(text: state.vehiclePlate ?? 'DL 01 AB 1234');
+    final modelCtrl = TextEditingController(
+      text: editing ? (state.vehicleModel ?? '') : 'Swift Dzire',
+    );
+    final colorCtrl = TextEditingController(
+      text: editing ? (state.vehicleColor ?? '') : 'Pearl White',
+    );
+    final plateCtrl = TextEditingController(
+      text: editing ? (state.vehiclePlate ?? '') : 'DL 8C AA 2190',
+    );
+    var type = 'car';
+    var helmet = true;
     final hostContext = context;
 
     showModalBottomSheet<void>(
@@ -494,82 +594,123 @@ class _ProfileScreenState extends State<ProfileScreen>
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) {
-        final bottom = MediaQuery.viewInsetsOf(ctx).bottom +
-            MediaQuery.paddingOf(ctx).bottom;
-        return Padding(
-          padding: EdgeInsets.only(bottom: bottom),
-          child: Container(
-            margin: const EdgeInsets.all(12),
-            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(AppRadii.xxl),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  editing ? 'Edit vehicle' : 'Add vehicle',
-                  style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w900,
+        return StatefulBuilder(
+          builder: (ctx, setModal) {
+            final bottom = MediaQuery.viewInsetsOf(ctx).bottom +
+                MediaQuery.paddingOf(ctx).bottom;
+            final isBike = type == 'bike';
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottom),
+              child: Container(
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(AppRadii.xxl),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      editing ? 'Edit vehicle' : 'Add vehicle',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Text('Car'),
+                            selected: !isBike,
+                            onSelected: (_) => setModal(() => type = 'car'),
+                            selectedColor: AppColors.lime,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: ChoiceChip(
+                            label: const Text('Bike'),
+                            selected: isBike,
+                            onSelected: (_) => setModal(() {
+                              type = 'bike';
+                              if (modelCtrl.text == 'Swift Dzire') {
+                                modelCtrl.text = 'Royal Enfield Classic 350';
+                              }
+                            }),
+                            selectedColor: AppColors.lime,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: modelCtrl,
+                      decoration: InputDecoration(
+                        labelText: isBike ? 'Bike model' : 'Car model',
                       ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Creta, Nexon, Swift… passengers see this on your rides.',
-                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: AppColors.muted,
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: colorCtrl,
+                      decoration: const InputDecoration(labelText: 'Color'),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: plateCtrl,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration:
+                          const InputDecoration(labelText: 'Plate number'),
+                    ),
+                    if (isBike)
+                      SwitchListTile.adaptive(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Extra Helmet'),
+                        value: helmet,
+                        activeThumbColor: AppColors.charcoal,
+                        activeTrackColor: AppColors.lime,
+                        onChanged: (v) => setModal(() => helmet = v),
                       ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          final model = modelCtrl.text.trim();
+                          final color = colorCtrl.text.trim();
+                          final plate = plateCtrl.text.trim();
+                          if (model.isEmpty || plate.isEmpty) {
+                            showAppSnack(ctx, 'Model & plate are required');
+                            return;
+                          }
+                          state.addGarageVehicle(
+                            GarageVehicle(
+                              id: DateTime.now()
+                                  .millisecondsSinceEpoch
+                                  .toString(),
+                              type: type,
+                              model: model,
+                              color: color.isEmpty ? '—' : color,
+                              plate: plate.toUpperCase(),
+                              helmetProvided: isBike && helmet,
+                            ),
+                          );
+                          Navigator.of(ctx).pop();
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (!hostContext.mounted) return;
+                            showAppSnack(hostContext, 'Vehicle added to garage');
+                          });
+                        },
+                        child: const Text('Save to garage'),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: modelCtrl,
-                  decoration: const InputDecoration(labelText: 'Car model'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: colorCtrl,
-                  decoration: const InputDecoration(labelText: 'Color'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: plateCtrl,
-                  textCapitalization: TextCapitalization.characters,
-                  decoration: const InputDecoration(labelText: 'Plate number'),
-                ),
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: ElevatedButton(
-                    onPressed: () {
-                      final model = modelCtrl.text.trim();
-                      final color = colorCtrl.text.trim();
-                      final plate = plateCtrl.text.trim();
-                      if (model.isEmpty || plate.isEmpty) {
-                        showAppSnack(ctx, 'Model & plate are required');
-                        return;
-                      }
-                      state.setVehicle(
-                        model: model,
-                        color: color.isEmpty ? '—' : color,
-                        plate: plate,
-                      );
-                      Navigator.of(ctx).pop();
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (!hostContext.mounted) return;
-                        showAppSnack(
-                          hostContext,
-                          editing ? 'Vehicle updated' : 'Vehicle added',
-                        );
-                      });
-                    },
-                    child: Text(editing ? 'Save vehicle' : 'Add vehicle'),
-                  ),
-                ),
-              ],
-            ),
-          ),
+              ),
+            );
+          },
         );
       },
     ).whenComplete(() {
@@ -577,6 +718,98 @@ class _ProfileScreenState extends State<ProfileScreen>
         modelCtrl.dispose();
         colorCtrl.dispose();
         plateCtrl.dispose();
+      });
+    });
+  }
+
+  void _showSosContactsSheet() {
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    final nameCtrl = TextEditingController();
+    final phoneCtrl = TextEditingController();
+    final hostContext = context;
+
+    showModalBottomSheet<void>(
+      context: hostContext,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setModal) {
+            final contacts = state.sosContacts;
+            final bottom = MediaQuery.viewInsetsOf(ctx).bottom +
+                MediaQuery.paddingOf(ctx).bottom;
+            return Padding(
+              padding: EdgeInsets.only(bottom: bottom),
+              child: Container(
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+                decoration: BoxDecoration(
+                  color: AppColors.card,
+                  borderRadius: BorderRadius.circular(AppRadii.xxl),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Emergency SOS Contacts',
+                      style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                    const SizedBox(height: 12),
+                    ...contacts.map(
+                      (c) => ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.contact_emergency_rounded),
+                        title: Text(c.name),
+                        subtitle: Text(c.phone),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.delete_outline_rounded),
+                          onPressed: () {
+                            state.removeSosContact(c.id);
+                            setModal(() {});
+                          },
+                        ),
+                      ),
+                    ),
+                    TextField(
+                      controller: nameCtrl,
+                      decoration: const InputDecoration(labelText: 'Name'),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: phoneCtrl,
+                      keyboardType: TextInputType.phone,
+                      decoration: const InputDecoration(labelText: 'Phone'),
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: ElevatedButton(
+                        onPressed: () {
+                          state.addSosContact(nameCtrl.text, phoneCtrl.text);
+                          nameCtrl.clear();
+                          phoneCtrl.clear();
+                          setModal(() {});
+                          if (!hostContext.mounted) return;
+                          showAppSnack(hostContext, 'SOS contact added');
+                        },
+                        child: const Text('Add contact'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    ).whenComplete(() {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameCtrl.dispose();
+        phoneCtrl.dispose();
       });
     });
   }
@@ -771,10 +1004,11 @@ class _AboutYouTab extends StatelessWidget {
 
   final ValueChanged<String> onAction;
 
+  static const _bottomPad = 110.0;
+
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final passes = state.passes.length;
+    context.watch<AppState>();
 
     return ListView(
       physics: const BouncingScrollPhysics(),
@@ -782,308 +1016,80 @@ class _AboutYouTab extends StatelessWidget {
         AppSpacing.lg,
         AppSpacing.lg,
         AppSpacing.lg,
-        120,
+        _bottomPad,
       ),
       children: [
-        // Identity card
-        GestureDetector(
-          onTap: () => onAction('Open public profile'),
-          child: Container(
-            padding: const EdgeInsets.all(18),
-            decoration: BoxDecoration(
-              color: AppColors.charcoal,
-              borderRadius: BorderRadius.circular(AppRadii.xxl),
-              boxShadow: AppShadows.lift,
-            ),
-            child: Row(
-              children: [
-                Stack(
+        _HeroTrustCard(onAction: onAction)
+            .animate()
+            .fadeIn(duration: 380.ms)
+            .slideY(begin: 0.05),
+        const SizedBox(height: AppSpacing.md),
+        _VerificationHub(onAction: onAction)
+            .animate()
+            .fadeIn(delay: 40.ms),
+        const SizedBox(height: AppSpacing.md),
+        _EcoBentoCard().animate().fadeIn(delay: 70.ms),
+        const SizedBox(height: AppSpacing.md),
+        _GarageSection(onAction: onAction).animate().fadeIn(delay: 90.ms),
+        const SizedBox(height: AppSpacing.md),
+        _VibeChipsSection(onAction: onAction).animate().fadeIn(delay: 110.ms),
+        const SizedBox(height: AppSpacing.md),
+        _BuddiesCommunitiesReviews().animate().fadeIn(delay: 130.ms),
+      ],
+    );
+  }
+}
+
+class _HeroTrustCard extends StatelessWidget {
+  const _HeroTrustCard({required this.onAction});
+  final ValueChanged<String> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final score = state.trustScore / 100;
+
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.charcoal,
+        borderRadius: BorderRadius.circular(AppRadii.xxl),
+        boxShadow: AppShadows.lift,
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              GestureDetector(
+                onTap: () => onAction('Add profile picture'),
+                child: Stack(
                   children: [
                     Container(
                       width: 72,
                       height: 72,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF334155),
                         shape: BoxShape.circle,
                         border: Border.all(color: AppColors.lime, width: 2.5),
+                        color: const Color(0xFF334155),
                       ),
-                      child: const Icon(
-                        Icons.person_rounded,
-                        size: 36,
-                        color: AppColors.mutedSoft,
-                      ),
+                      child: const Icon(Icons.person_rounded,
+                          size: 36, color: AppColors.mutedSoft),
                     ),
                     Positioned(
                       right: 0,
                       bottom: 0,
                       child: Container(
-                        width: 24,
-                        height: 24,
-                        decoration: BoxDecoration(
+                        width: 22,
+                        height: 22,
+                        decoration: const BoxDecoration(
                           color: AppColors.lime,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: AppColors.charcoal,
-                            width: 2,
-                          ),
                         ),
-                        child: const Icon(
-                          Icons.add_rounded,
-                          size: 14,
-                          color: AppColors.charcoal,
-                        ),
+                        child: const Icon(Icons.edit_rounded,
+                            size: 12, color: AppColors.charcoal),
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        state.profileName,
-                        style:
-                            Theme.of(context).textTheme.headlineSmall?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w900,
-                                  letterSpacing: -0.5,
-                                ),
-                      ),
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.lime.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(AppRadii.pill),
-                        ),
-                        child: Text(
-                          'Newcomer',
-                          style:
-                              Theme.of(context).textTheme.labelSmall?.copyWith(
-                                    color: AppColors.lime,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(
-                  Icons.chevron_right_rounded,
-                  color: Colors.white.withValues(alpha: 0.45),
-                ),
-              ],
-            ),
-          ),
-        ).animate().fadeIn(duration: 400.ms).slideY(begin: 0.06),
-        const SizedBox(height: AppSpacing.md),
-
-        // Completion card
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
-            boxShadow: AppShadows.card,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppColors.lime,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.auto_awesome_rounded,
-                      color: AppColors.charcoal,
-                      size: 20,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Complete your profile',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.3,
-                          ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                'Build trust so members vibe with you on every ride.',
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.muted,
-                      height: 1.4,
-                    ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Text(
-                    '0 / 6',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w900,
-                        ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    'complete',
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: AppColors.muted,
-                        ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: List.generate(6, (i) {
-                  return Expanded(
-                    child: Container(
-                      height: 7,
-                      margin: EdgeInsets.only(right: i < 5 ? 5 : 0),
-                      decoration: BoxDecoration(
-                        color: AppColors.softGray,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 16),
-              GestureDetector(
-                onTap: () => onAction('Add profile picture'),
-                child: Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 13),
-                  decoration: BoxDecoration(
-                    color: AppColors.charcoal,
-                    borderRadius: BorderRadius.circular(AppRadii.md),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    'Add profile picture',
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                          color: AppColors.lime,
-                          fontWeight: FontWeight.w800,
-                        ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ).animate().fadeIn(delay: 60.ms),
-        const SizedBox(height: AppSpacing.sm),
-
-        Align(
-          alignment: Alignment.centerLeft,
-          child: TextButton.icon(
-            onPressed: () => onAction('Edit personal details'),
-            icon: const Icon(Icons.edit_rounded, size: 16),
-            label: const Text('Edit personal details'),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.charcoal,
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-            ),
-          ),
-        ).animate().fadeIn(delay: 90.ms),
-
-        const SizedBox(height: AppSpacing.xl),
-        const _EcoImpactCard(),
-        const SizedBox(height: AppSpacing.xl),
-        _AboutYouSection(onAction: onAction),
-        const SizedBox(height: AppSpacing.xl),
-        _VehicleSection(onAction: onAction),
-
-        const SizedBox(height: AppSpacing.xl),
-        Text(
-          'Verify your profile',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-              ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Unlock trust badges for safer bookings',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
-            boxShadow: AppShadows.card,
-          ),
-          child: Column(
-            children: [
-              _VerifyRow(
-                icon: Icons.badge_outlined,
-                label: 'Verify your Govt. ID',
-                onTap: () => onAction('Verify Govt. ID'),
-              ),
-              const Divider(height: 1, indent: 68),
-              _VerifyRow(
-                icon: Icons.mail_outline_rounded,
-                label: 'Confirm email cwt.npci@gmail.com',
-                onTap: () => onAction('Confirm email'),
-              ),
-              const Divider(height: 1, indent: 68),
-              _VerifyRow(
-                icon: Icons.phone_iphone_rounded,
-                label: 'Confirm phone number',
-                onTap: () => onAction('Confirm phone'),
-                isLast: true,
-              ),
-            ],
-          ),
-        ).animate().fadeIn(delay: 120.ms),
-
-        const SizedBox(height: AppSpacing.xl),
-        Text(
-          'Your carpooling reliability',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-              ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
-            boxShadow: AppShadows.card,
-          ),
-          child: Row(
-            children: [
-              Container(
-                width: 52,
-                height: 52,
-                decoration: BoxDecoration(
-                  color: AppColors.lime,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: AppShadows.limeGlow,
-                ),
-                child: const Icon(
-                  Icons.handshake_rounded,
-                  color: AppColors.charcoal,
                 ),
               ),
               const SizedBox(width: 14),
@@ -1092,84 +1098,32 @@ class _AboutYouTab extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      passes == 0 ? 'No rides yet' : '$passes booking(s)',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
+                      state.profileName,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w900,
                           ),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Show up on time to level up your vibe score.',
+                      state.profileBio,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.muted,
+                            color: Colors.white70,
                           ),
                     ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ).animate().fadeIn(delay: 160.ms),
-      ],
-    );
-  }
-}
-
-class _EcoImpactCard extends StatelessWidget {
-  const _EcoImpactCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Eco-Impact',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-              ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Your shared miles, saved money & CO₂',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [
-                AppColors.charcoal,
-                AppColors.charcoal.withValues(alpha: 0.92),
-              ],
-            ),
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            boxShadow: AppShadows.card,
-          ),
-          child: Column(
-            children: [
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                decoration: BoxDecoration(
-                  color: AppColors.lime.withValues(alpha: 0.18),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.eco_rounded, color: AppColors.lime, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: AppColors.lime.withValues(alpha: 0.18),
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
                       child: Text(
-                        'Green Karma · ${state.greenKarmaBadge}',
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        state.profileBadge,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
                               color: AppColors.lime,
                               fontWeight: FontWeight.w800,
                             ),
@@ -1178,94 +1132,163 @@ class _EcoImpactCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  _EcoStat(
-                    label: '₹ Saved',
-                    value: '₹${state.ecoMoneySavedInr}',
-                  ),
-                  _EcoStat(
-                    label: 'CO₂ Saved',
-                    value: '${state.ecoCo2SavedKg.toStringAsFixed(1)} kg',
-                  ),
-                  _EcoStat(
-                    label: 'Trees eq.',
-                    value: state.ecoTreesSaved.toStringAsFixed(1),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                '${state.ecoTotalRides} shared rides · GreenCar impact',
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: Colors.white60,
+              SizedBox(
+                width: 64,
+                height: 64,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    CircularProgressIndicator(
+                      value: score,
+                      strokeWidth: 6,
+                      backgroundColor: Colors.white12,
+                      color: AppColors.lime,
                     ),
+                    Text(
+                      '${state.trustScore}',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                            color: AppColors.lime,
+                            fontWeight: FontWeight.w900,
+                          ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-        ).animate().fadeIn(delay: 80.ms),
-        const SizedBox(height: 14),
-        Text(
-          'My Commute Buddies',
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Text(
+                'Trust Score / 100',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Colors.white60,
+                      fontWeight: FontWeight.w600,
+                    ),
               ),
-        ),
-        const SizedBox(height: 8),
-        ...state.commuteBuddies.map(
-          (b) => Container(
-            margin: const EdgeInsets.only(bottom: 8),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.hairline),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: AppColors.lime,
-                  foregroundColor: AppColors.charcoal,
-                  child: Text(
-                    b.initials,
-                    style: const TextStyle(fontWeight: FontWeight.w900),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        b.name,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                            ),
-                      ),
-                      Text(
-                        '${b.company} · ${b.routeLabel} · ★ ${b.rating}',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: AppColors.muted,
-                            ),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.favorite_rounded,
-                    color: AppColors.womenOnly, size: 18),
-              ],
-            ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => onAction('Edit mini bio'),
+                child: const Text('Edit bio',
+                    style: TextStyle(color: AppColors.lime)),
+              ),
+            ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-class _EcoStat extends StatelessWidget {
-  const _EcoStat({required this.label, required this.value});
+class _VerificationHub extends StatelessWidget {
+  const _VerificationHub({required this.onAction});
+  final ValueChanged<String> onAction;
 
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    final items = [
+      (
+        'Govt ID (Aadhaar/DL)',
+        s.verifiedGovtId,
+        'Verify Govt. ID',
+        Icons.badge_outlined
+      ),
+      (
+        'Work/College Email',
+        s.verifiedWorkEmail,
+        'Confirm email',
+        Icons.mail_outline_rounded
+      ),
+      (
+        'Phone & Selfie',
+        s.verifiedPhoneSelfie,
+        'Confirm phone',
+        Icons.face_retouching_natural_rounded
+      ),
+      ('RC Verified', s.verifiedRc, 'Verify RC', Icons.directions_car_outlined),
+    ];
+
+    return _BentoBlock(
+      title: 'Verification Hub',
+      subtitle: '${s.verificationCount}/4 unlocked · Orahi trust stack',
+      child: Column(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) const Divider(height: 1),
+            InkWell(
+              onTap: items[i].$2 ? null : () => onAction(items[i].$3),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Row(
+                  children: [
+                    Icon(items[i].$4,
+                        size: 20,
+                        color: items[i].$2
+                            ? AppColors.success
+                            : AppColors.muted),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        items[i].$1,
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: items[i].$2
+                            ? AppColors.success.withValues(alpha: 0.15)
+                            : AppColors.softGray,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
+                      child: Text(
+                        items[i].$2 ? 'Verified' : 'Verify',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color: items[i].$2
+                                  ? AppColors.success
+                                  : AppColors.charcoal,
+                            ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _EcoBentoCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _BentoBlock(
+      title: 'Eco-Impact',
+      subtitle: 'Green Karma · ${s.greenKarmaBadge}',
+      dark: true,
+      child: Row(
+        children: [
+          _MiniStat(label: '₹ Saved', value: '₹${s.ecoMoneySavedInr}'),
+          _MiniStat(
+              label: 'CO₂ kg', value: s.ecoCo2SavedKg.toStringAsFixed(1)),
+          _MiniStat(
+              label: 'Trees', value: s.ecoTreesSaved.toStringAsFixed(1)),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiniStat extends StatelessWidget {
+  const _MiniStat({required this.label, required this.value});
   final String label;
   final String value;
 
@@ -1276,7 +1299,6 @@ class _EcoStat extends StatelessWidget {
         children: [
           Text(
             value,
-            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.titleSmall?.copyWith(
                   color: AppColors.lime,
                   fontWeight: FontWeight.w900,
@@ -1285,10 +1307,8 @@ class _EcoStat extends StatelessWidget {
           const SizedBox(height: 4),
           Text(
             label,
-            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
                   color: Colors.white70,
-                  fontWeight: FontWeight.w600,
                 ),
           ),
         ],
@@ -1297,332 +1317,253 @@ class _EcoStat extends StatelessWidget {
   }
 }
 
-class _AboutYouSection extends StatelessWidget {
-  const _AboutYouSection({required this.onAction});
-
+class _GarageSection extends StatelessWidget {
+  const _GarageSection({required this.onAction});
   final ValueChanged<String> onAction;
 
   @override
   Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final prefs = state.travelPreferences.toList()..sort();
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'About you',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-              ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Mini bio + how you like to travel',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
-            boxShadow: AppShadows.card,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppColors.lime.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: const Icon(
-                      Icons.chat_bubble_outline_rounded,
-                      color: AppColors.charcoal,
-                      size: 20,
-                    ),
+    final garage = context.watch<AppState>().garage;
+    return _BentoBlock(
+      title: 'My Garage',
+      subtitle: 'Car & Bike · publish-ready',
+      trailing: TextButton(
+        onPressed: () => onAction('Add vehicle'),
+        child: const Text('+ Add'),
+      ),
+      child: Column(
+        children: [
+          if (garage.isEmpty)
+            Text(
+              'No vehicles yet — add your Swift or RE Classic.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      'Mini bio',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => onAction('Edit mini bio'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.charcoal,
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text('Edit'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                state.profileBio.isEmpty
-                    ? 'Add a short bio so co-travellers know your vibe.'
-                    : state.profileBio,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: state.profileBio.isEmpty
-                          ? AppColors.mutedSoft
-                          : AppColors.ink,
-                      height: 1.45,
-                      fontStyle: state.profileBio.isEmpty
-                          ? FontStyle.italic
-                          : FontStyle.normal,
-                    ),
-              ),
-              const SizedBox(height: 18),
-              const Divider(height: 1),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'Travel preferences',
-                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => onAction('Edit travel preferences'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.charcoal,
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    ),
-                    child: const Text('Edit'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              if (prefs.isEmpty)
-                Text(
-                  'No preferences yet — tap Edit to set your vibe.',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: AppColors.mutedSoft,
-                        fontStyle: FontStyle.italic,
-                      ),
-                )
-              else
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: prefs
-                      .map(
-                        (p) => Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 8,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(AppRadii.pill),
-                            border: Border.all(color: AppColors.softGray),
-                          ),
-                          child: Text(
-                            p,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                      )
-                      .toList(),
+            )
+          else
+            ...garage.map(
+              (v) => Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.background,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-            ],
-          ),
-        ).animate().fadeIn(delay: 100.ms),
-      ],
-    );
-  }
-}
-
-class _VehicleSection extends StatelessWidget {
-  const _VehicleSection({required this.onAction});
-
-  final ValueChanged<String> onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    final state = context.watch<AppState>();
-    final hasVehicle = state.hasVehicle;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          'Vehicle',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w900,
-                letterSpacing: -0.4,
-              ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Needed when you publish rides as a driver',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: AppColors.muted,
-              ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: AppColors.card,
-            borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
-            boxShadow: AppShadows.card,
-          ),
-          child: hasVehicle
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                child: Row(
                   children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: AppColors.charcoal,
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_filled_rounded,
-                            color: AppColors.lime,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                state.vehicleModel ?? '',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${state.vehicleColor ?? '—'} · ${state.vehiclePlate ?? ''}',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: AppColors.muted),
-                              ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: () => onAction('Edit vehicle'),
-                          icon: const Icon(Icons.edit_rounded, size: 20),
-                        ),
-                      ],
+                    Icon(
+                      v.isBike
+                          ? Icons.two_wheeler_rounded
+                          : Icons.directions_car_filled_rounded,
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => onAction('Remove vehicle'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.redAccent,
-                              side: BorderSide(
-                                color: Colors.redAccent.withValues(alpha: 0.35),
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(AppRadii.md),
-                              ),
-                            ),
-                            child: const Text('Remove'),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed: () =>
-                                context.read<AppState>().setShellIndex(1),
-                            child: const Text('Publish ride'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: AppColors.background,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.softGray),
-                          ),
-                          child: const Icon(
-                            Icons.directions_car_outlined,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Text(
-                            'No vehicle added yet',
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            v.model,
                             style: Theme.of(context)
                                 .textTheme
                                 .titleSmall
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Add your Creta / Nexon / Swift so passengers trust your rides.',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.muted,
-                            height: 1.4,
+                          Text(
+                            '${v.color} · ${v.plate}${v.helmetProvided ? ' · Extra Helmet' : ''}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelSmall
+                                ?.copyWith(color: AppColors.muted),
                           ),
-                    ),
-                    const SizedBox(height: 14),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed: () => onAction('Add vehicle'),
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: const Text('Add vehicle'),
+                        ],
                       ),
+                    ),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                      onPressed: () {
+                        context.read<AppState>().removeGarageVehicle(v.id);
+                        showAppSnack(context, 'Removed ${v.model}');
+                      },
                     ),
                   ],
                 ),
-        ).animate().fadeIn(delay: 120.ms),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _VibeChipsSection extends StatelessWidget {
+  const _VibeChipsSection({required this.onAction});
+  final ValueChanged<String> onAction;
+
+  static const options = [
+    'Music',
+    'Chattiness',
+    'No Smoking',
+    'Pets OK',
+    'AC On',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    return _BentoBlock(
+      title: 'My Vibe',
+      subtitle: 'Travel preferences · BlaBlaCar style',
+      trailing: TextButton(
+        onPressed: () => onAction('Edit travel preferences'),
+        child: const Text('Edit'),
+      ),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: options.map((o) {
+          final on = state.travelPreferences.contains(o);
+          return FilterChip(
+            label: Text(o),
+            selected: on,
+            onSelected: (_) => state.toggleTravelPreference(o),
+            selectedColor: AppColors.lime,
+            checkmarkColor: AppColors.charcoal,
+            labelStyle: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: AppColors.charcoal,
+            ),
+          );
+        }).toList(),
+      ),
+    );
+  }
+}
+
+class _BuddiesCommunitiesReviews extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _BentoBlock(
+          title: 'Commute Buddies',
+          subtitle: 'Favorite co-riders',
+          child: SizedBox(
+            height: 86,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: s.commuteBuddies.length,
+              separatorBuilder: (c, i) => const SizedBox(width: 10),
+              itemBuilder: (context, i) {
+                final b = s.commuteBuddies[i];
+                return Container(
+                  width: 140,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.background,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(b.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('★ ${b.rating}',
+                          style: TextStyle(
+                              color: AppColors.muted, fontSize: 12)),
+                      Text(b.routeLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              color: AppColors.mutedSoft, fontSize: 11)),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _BentoBlock(
+          title: 'Communities',
+          subtitle: 'Orahi · sRide · Pooltoo',
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: s.joinedCommunities
+                .map(
+                  (c) => Chip(
+                    avatar: const Icon(Icons.groups_rounded, size: 16),
+                    label: Text(c),
+                    backgroundColor: AppColors.background,
+                  ),
+                )
+                .toList(),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.md),
+        _BentoBlock(
+          title: 'Ratings & Reviews',
+          subtitle: 'Received vs Given',
+          child: Row(
+            children: [
+              Expanded(
+                child: _ReviewPill(
+                  label: 'Received',
+                  value: '${s.reviewsReceived}',
+                  color: AppColors.lime,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _ReviewPill(
+                  label: 'Given',
+                  value: '${s.reviewsGiven}',
+                  color: AppColors.verified,
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
+    );
+  }
+}
+
+class _ReviewPill extends StatelessWidget {
+  const _ReviewPill({
+    required this.label,
+    required this.value,
+    required this.color,
+  });
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        children: [
+          Text(value,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w900,
+                  )),
+          Text(label,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w700,
+                  )),
+        ],
+      ),
     );
   }
 }
@@ -1631,10 +1572,11 @@ class _AccountTab extends StatelessWidget {
   const _AccountTab({required this.onAction});
 
   final ValueChanged<String> onAction;
+  static const _bottomPad = 110.0;
 
   @override
   Widget build(BuildContext context) {
-    final alertCount = context.watch<AppState>().alerts.length;
+    final state = context.watch<AppState>();
 
     return ListView(
       physics: const BouncingScrollPhysics(),
@@ -1642,23 +1584,25 @@ class _AccountTab extends StatelessWidget {
         AppSpacing.lg,
         AppSpacing.lg,
         AppSpacing.lg,
-        120,
+        _bottomPad,
       ),
       children: [
+        _ReferCard(onAction: onAction).animate().fadeIn(),
+        const SizedBox(height: AppSpacing.md),
         _AccountGroup(
           title: 'Payments & wallet',
-          subtitle: 'UPI-first · GST ready',
+          subtitle: 'UPI-first · zero commission fuel-share',
           items: [
             _AccountItem(
               icon: Icons.account_balance_wallet_rounded,
               accent: AppColors.lime,
               title: 'RideSaathi Wallet',
               subtitle:
-                  '₹${context.watch<AppState>().walletBalanceInr} · ${context.watch<AppState>().walletPoints} Points',
+                  '₹${state.walletBalanceInr} · ${state.walletPoints} Points',
               onTap: () => onAction('Open wallet'),
             ),
             _AccountItem(
-              icon: Icons.account_balance_wallet_outlined,
+              icon: Icons.payment_rounded,
               accent: AppColors.verified,
               title: 'Payment methods',
               subtitle: 'UPI · cards · net banking',
@@ -1668,83 +1612,73 @@ class _AccountTab extends StatelessWidget {
               icon: Icons.receipt_long_outlined,
               accent: AppColors.success,
               title: 'Ride receipts',
-              subtitle: 'Download GST invoices',
+              subtitle: 'GST invoices',
               onTap: () => onAction('Ride receipts'),
             ),
+            _AccountItem(
+              icon: Icons.local_gas_station_rounded,
+              accent: AppColors.warning,
+              title: 'Redeem Fuel Vouchers',
+              subtitle: 'Points → IOCL / HPCL',
+              onTap: () => onAction('Redeem vouchers'),
+            ),
           ],
-        ).animate().fadeIn(),
+        ).animate().fadeIn(delay: 40.ms),
+        const SizedBox(height: AppSpacing.md),
+        _SafetyHub(onAction: onAction).animate().fadeIn(delay: 60.ms),
         const SizedBox(height: AppSpacing.md),
         _AccountGroup(
-          title: 'Ride alerts',
+          title: 'Ride alerts & saved routes',
           subtitle: 'Never miss a seat',
           items: [
             _AccountItem(
               icon: Icons.notifications_active_outlined,
               accent: AppColors.warning,
               title: 'Manage alerts',
-              subtitle: alertCount == 0
-                  ? 'No alerts yet · set from search'
-                  : '$alertCount active alert(s)',
+              subtitle: state.alerts.isEmpty
+                  ? 'No alerts yet'
+                  : '${state.alerts.length} active',
               onTap: () => onAction('Ride alerts'),
             ),
-          ],
-        ).animate().fadeIn(delay: 40.ms),
-        const SizedBox(height: AppSpacing.md),
-        _AccountGroup(
-          title: 'Preferences',
-          subtitle: 'Make it yours',
-          items: [
             _AccountItem(
-              icon: Icons.notifications_none_rounded,
-              accent: AppColors.verified,
-              title: 'Notifications',
-              subtitle: 'Push, email & SMS',
-              onTap: () => onAction('Notifications'),
-            ),
-            _AccountItem(
-              icon: Icons.favorite_outline_rounded,
-              accent: AppColors.womenOnly,
-              title: 'Women-only default',
-              subtitle: 'Prefer safer rides on search',
-              onTap: () => onAction('Women-only default'),
-            ),
-            _AccountItem(
-              icon: Icons.language_rounded,
+              icon: Icons.route_rounded,
               accent: AppColors.charcoal,
-              title: 'Language',
-              subtitle: 'English (India)',
-              onTap: () => onAction('Language'),
+              title: 'Saved Routes (Home ↔ Office)',
+              subtitle: '${state.homeCity} ↔ ${state.officeCity}',
+              onTap: () => onAction('Saved routes'),
             ),
           ],
-        ).animate().fadeIn(delay: 70.ms),
+        ).animate().fadeIn(delay: 80.ms),
+        const SizedBox(height: AppSpacing.md),
+        _PrefsSection(onAction: onAction).animate().fadeIn(delay: 100.ms),
         const SizedBox(height: AppSpacing.md),
         _AccountGroup(
-          title: 'Support',
+          title: 'Support & account',
           subtitle: 'We\'ve got you',
           items: [
             _AccountItem(
-              icon: Icons.help_outline_rounded,
+              icon: Icons.support_agent_rounded,
               accent: AppColors.verified,
-              title: 'Help centre',
-              subtitle: 'FAQs · chat with us',
-              onTap: () => onAction('Help centre'),
+              title: '24×7 Help & Safety Support',
+              subtitle: 'Chat · safety desk',
+              onTap: () => onAction('Help support'),
             ),
             _AccountItem(
-              icon: Icons.shield_outlined,
-              accent: AppColors.success,
-              title: 'Privacy & data',
-              subtitle: 'Manage your information',
-              onTap: () => onAction('Privacy'),
+              icon: Icons.gavel_rounded,
+              accent: AppColors.muted,
+              title: 'Terms & Privacy',
+              subtitle: 'Policies · guidelines',
+              onTap: () => onAction('Terms'),
             ),
             _AccountItem(
               icon: Icons.info_outline_rounded,
-              accent: AppColors.muted,
+              accent: AppColors.mutedSoft,
               title: 'About RideSaathi',
               subtitle: 'Version 1.0.0',
               onTap: () => onAction('About'),
             ),
           ],
-        ).animate().fadeIn(delay: 100.ms),
+        ).animate().fadeIn(delay: 120.ms),
         const SizedBox(height: AppSpacing.xl),
         GestureDetector(
           onTap: () => onAction('Signed out (demo)'),
@@ -1755,7 +1689,7 @@ class _AccountTab extends StatelessWidget {
               color: AppColors.card,
               borderRadius: BorderRadius.circular(AppRadii.lg),
               border: Border.all(
-                color: Colors.redAccent.withValues(alpha: 0.25),
+                color: Colors.redAccent.withValues(alpha: 0.3),
               ),
               boxShadow: AppShadows.soft,
             ),
@@ -1768,8 +1702,7 @@ class _AccountTab extends StatelessWidget {
                   ),
             ),
           ),
-        ).animate().fadeIn(delay: 130.ms),
-        const SizedBox(height: 8),
+        ),
         Center(
           child: TextButton(
             onPressed: () => onAction('Close account'),
@@ -1777,7 +1710,6 @@ class _AccountTab extends StatelessWidget {
               'Close account',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     color: AppColors.mutedSoft,
-                    fontWeight: FontWeight.w600,
                   ),
             ),
           ),
@@ -1787,65 +1719,229 @@ class _AccountTab extends StatelessWidget {
   }
 }
 
-class _VerifyRow extends StatelessWidget {
-  const _VerifyRow({
-    required this.label,
-    required this.onTap,
-    this.icon = Icons.add_rounded,
-    this.isLast = false,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool isLast;
+class _ReferCard extends StatelessWidget {
+  const _ReferCard({required this.onAction});
+  final ValueChanged<String> onAction;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.vertical(
-        top: isLast ? Radius.zero : const Radius.circular(0),
-        bottom: isLast ? const Radius.circular(AppRadii.xl) : Radius.zero,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+    final code = context.watch<AppState>().referralCode;
+    return GestureDetector(
+      onTap: () => onAction('Refer & Earn'),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [AppColors.charcoal, Color(0xFF1E293B)],
+          ),
+          borderRadius: BorderRadius.circular(AppRadii.xl),
+          boxShadow: AppShadows.lift,
+        ),
         child: Row(
           children: [
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(
-                color: AppColors.lime.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Icon(icon, size: 20, color: AppColors.charcoal),
-            ),
-            const SizedBox(width: 12),
             Expanded(
-              child: Text(
-                label,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: -0.1,
-                    ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Refer & Earn ₹100',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          color: AppColors.lime,
+                          fontWeight: FontWeight.w900,
+                        ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Code $code · tap to copy',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Colors.white70,
+                        ),
+                  ),
+                ],
               ),
             ),
             Container(
-              width: 28,
-              height: 28,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.charcoal,
-                borderRadius: BorderRadius.circular(9),
-              ),
-              child: const Icon(
-                Icons.add_rounded,
-                size: 16,
                 color: AppColors.lime,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Text(
+                'Invite',
+                style: TextStyle(
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.charcoal,
+                ),
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SafetyHub extends StatelessWidget {
+  const _SafetyHub({required this.onAction});
+  final ValueChanged<String> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _BentoBlock(
+      title: 'Safety & Privacy',
+      subtitle: 'sRide · Togopool · Quick Ride',
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.contact_emergency_rounded),
+            title: const Text('Emergency SOS Contacts',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text('${s.sosContacts.length} trusted contacts'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => onAction('SOS contacts'),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Masked Calling',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Hide phone number on calls'),
+            value: s.maskedCalling,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: (v) => s.setMaskedCalling(v),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Women-Only / Same-Gender Default',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            value: s.womenOnlyDefault,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: (v) => s.setWomenOnlyDefault(v),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Auto-Share Live Trip',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Share ETA with SOS contacts'),
+            value: s.autoShareLiveTrip,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: (v) => s.setAutoShareLiveTrip(v),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PrefsSection extends StatelessWidget {
+  const _PrefsSection({required this.onAction});
+  final ValueChanged<String> onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.watch<AppState>();
+    return _BentoBlock(
+      title: 'Preferences',
+      subtitle: 'Make it yours',
+      child: Column(
+        children: [
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.notifications_none_rounded),
+            title: const Text('Notifications',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('Push, email & SMS'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => onAction('Notifications'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.language_rounded),
+            title: const Text('Language',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: const Text('English (India)'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => onAction('Language'),
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            secondary: const Icon(Icons.dark_mode_outlined),
+            title: const Text('Dark / Light Mode',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(s.darkMode ? 'Dark' : 'Light'),
+            value: s.darkMode,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: (v) => s.setDarkMode(v),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BentoBlock extends StatelessWidget {
+  const _BentoBlock({
+    required this.title,
+    required this.subtitle,
+    required this.child,
+    this.trailing,
+    this.dark = false,
+  });
+
+  final String title;
+  final String subtitle;
+  final Widget child;
+  final Widget? trailing;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: dark ? AppColors.charcoal : AppColors.card,
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+        border: dark ? null : Border.all(color: AppColors.hairline),
+        boxShadow: AppShadows.card,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            color: dark ? Colors.white : AppColors.ink,
+                          ),
+                    ),
+                    Text(
+                      subtitle,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: dark ? Colors.white60 : AppColors.muted,
+                          ),
+                    ),
+                  ],
+                ),
+              ),
+              ?trailing,
+            ],
+          ),
+          const SizedBox(height: 12),
+          child,
+        ],
       ),
     );
   }
@@ -1887,10 +1983,8 @@ class _AccountGroup extends StatelessWidget {
           title,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w900,
-                letterSpacing: -0.3,
               ),
         ),
-        const SizedBox(height: 2),
         Text(
           subtitle,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
@@ -1921,9 +2015,7 @@ class _AccountGroup extends StatelessWidget {
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
+                        horizontal: 14, vertical: 12),
                     child: Row(
                       children: [
                         Container(
@@ -1933,13 +2025,7 @@ class _AccountGroup extends StatelessWidget {
                             color: items[i].accent.withValues(alpha: 0.12),
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: Icon(
-                            items[i].icon,
-                            color: items[i].accent == AppColors.lime
-                                ? AppColors.charcoal
-                                : items[i].accent,
-                            size: 20,
-                          ),
+                          child: Icon(items[i].icon, size: 20),
                         ),
                         const SizedBox(width: 12),
                         Expanded(
@@ -1951,12 +2037,8 @@ class _AccountGroup extends StatelessWidget {
                                 style: Theme.of(context)
                                     .textTheme
                                     .titleSmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: -0.1,
-                                    ),
+                                    ?.copyWith(fontWeight: FontWeight.w800),
                               ),
-                              const SizedBox(height: 2),
                               Text(
                                 items[i].subtitle,
                                 style: Theme.of(context)
@@ -1967,10 +2049,8 @@ class _AccountGroup extends StatelessWidget {
                             ],
                           ),
                         ),
-                        const Icon(
-                          Icons.chevron_right_rounded,
-                          color: AppColors.mutedSoft,
-                        ),
+                        const Icon(Icons.chevron_right_rounded,
+                            color: AppColors.mutedSoft),
                       ],
                     ),
                   ),

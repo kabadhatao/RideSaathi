@@ -404,3 +404,35 @@ class CommuteBuddy {
     required this.routeLabel,
   });
 }
+
+class GarageVehicle {
+  final String id;
+  final String type; // car | bike
+  final String model;
+  final String color;
+  final String plate;
+  final bool helmetProvided;
+
+  const GarageVehicle({
+    required this.id,
+    required this.type,
+    required this.model,
+    required this.color,
+    required this.plate,
+    this.helmetProvided = false,
+  });
+
+  bool get isBike => type == 'bike';
+}
+
+class SosContact {
+  final String id;
+  final String name;
+  final String phone;
+
+  const SosContact({
+    required this.id,
+    required this.name,
+    required this.phone,
+  });
+}

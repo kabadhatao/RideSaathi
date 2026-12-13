@@ -61,11 +61,42 @@ class AppState extends ChangeNotifier {
   String profileName = 'Rahul';
   String profileBio = 'Delhi NCR · weekend trips · playlist > silence';
   String profileCompany = 'Infosys';
+  int trustScore = 96;
+  String profileBadge = 'Verified Pro';
   Set<String> travelPreferences = {
-    'AC On',
-    'Good Playlist',
+    'Music',
+    'Chattiness',
     'No Smoking',
+    'AC On',
   };
+  bool verifiedGovtId = false;
+  bool verifiedWorkEmail = true;
+  bool verifiedPhoneSelfie = false;
+  bool verifiedRc = false;
+  int reviewsReceived = 12;
+  int reviewsGiven = 8;
+  final List<String> joinedCommunities = [
+    'Cyber Hub',
+    'DU North Campus',
+    'Infosys Noida',
+  ];
+  final List<GarageVehicle> _garage = [
+    const GarageVehicle(
+      id: 'gv1',
+      type: 'car',
+      model: 'Swift Dzire',
+      color: 'Pearl White',
+      plate: 'DL 8C AA 2190',
+    ),
+    const GarageVehicle(
+      id: 'gv2',
+      type: 'bike',
+      model: 'Royal Enfield Classic 350',
+      color: 'Desert Storm',
+      plate: 'DL 6S BK 2145',
+      helmetProvided: true,
+    ),
+  ];
 
   // Commute shortcuts
   String homeLabel = 'Home · Dwarka Sec 21';
@@ -73,10 +104,21 @@ class AppState extends ChangeNotifier {
   String officeLabel = 'Office · Infosys Noida';
   String officeCity = 'Noida';
 
-  // Profile · Vehicle
-  String? vehicleModel;
-  String? vehicleColor;
-  String? vehiclePlate;
+  // Profile · Vehicle (legacy single + garage)
+  String? vehicleModel = 'Swift Dzire';
+  String? vehicleColor = 'Pearl White';
+  String? vehiclePlate = 'DL 8C AA 2190';
+
+  // Account · safety & prefs
+  bool maskedCalling = true;
+  bool womenOnlyDefault = false;
+  bool autoShareLiveTrip = true;
+  bool darkMode = false;
+  String referralCode = 'SAATHI100';
+  final List<SosContact> _sosContacts = [
+    const SosContact(id: 's1', name: 'Mom', phone: '+91 98XXXX2101'),
+    const SosContact(id: 's2', name: 'Bestie Priya', phone: '+91 98XXXX8842'),
+  ];
 
   // Wallet
   int walletBalanceInr = 1250;
@@ -123,13 +165,21 @@ class AppState extends ChangeNotifier {
   ];
 
   bool get hasVehicle =>
-      (vehicleModel?.isNotEmpty ?? false) &&
-      (vehiclePlate?.isNotEmpty ?? false);
+      _garage.isNotEmpty ||
+      ((vehicleModel?.isNotEmpty ?? false) &&
+          (vehiclePlate?.isNotEmpty ?? false));
 
+  List<GarageVehicle> get garage => List.unmodifiable(_garage);
+  List<SosContact> get sosContacts => List.unmodifiable(_sosContacts);
   List<WalletTxn> get walletTxns => List.unmodifiable(_walletTxns);
   List<RideRequest> get rideRequests => List.unmodifiable(_rideRequests);
   List<CommuteBuddy> get commuteBuddies => List.unmodifiable(_commuteBuddies);
   Set<String> get favoriteDriverIds => Set.unmodifiable(_favoriteDriverIds);
+
+  int get verificationCount =>
+      [verifiedGovtId, verifiedWorkEmail, verifiedPhoneSelfie, verifiedRc]
+          .where((v) => v)
+          .length;
 
   void setShellIndex(int index) {
     if (index < 0 || index > 4 || shellIndex == index) return;
@@ -161,17 +211,105 @@ class AppState extends ChangeNotifier {
     required String model,
     required String color,
     required String plate,
+    String type = 'car',
+    bool helmetProvided = false,
   }) {
     vehicleModel = model.trim();
     vehicleColor = color.trim();
     vehiclePlate = plate.trim().toUpperCase();
+    _garage.add(
+      GarageVehicle(
+        id: _uuid.v4().substring(0, 6),
+        type: type,
+        model: vehicleModel!,
+        color: vehicleColor!,
+        plate: vehiclePlate!,
+        helmetProvided: helmetProvided,
+      ),
+    );
+    notifyListeners();
+  }
+
+  void addGarageVehicle(GarageVehicle vehicle) {
+    _garage.add(vehicle);
+    vehicleModel = vehicle.model;
+    vehicleColor = vehicle.color;
+    vehiclePlate = vehicle.plate;
+    notifyListeners();
+  }
+
+  void removeGarageVehicle(String id) {
+    _garage.removeWhere((v) => v.id == id);
+    if (_garage.isEmpty) {
+      vehicleModel = null;
+      vehicleColor = null;
+      vehiclePlate = null;
+    } else {
+      final last = _garage.last;
+      vehicleModel = last.model;
+      vehicleColor = last.color;
+      vehiclePlate = last.plate;
+    }
     notifyListeners();
   }
 
   void clearVehicle() {
+    _garage.clear();
     vehicleModel = null;
     vehicleColor = null;
     vehiclePlate = null;
+    notifyListeners();
+  }
+
+  void setVerification({
+    bool? govtId,
+    bool? workEmail,
+    bool? phoneSelfie,
+    bool? rc,
+  }) {
+    if (govtId != null) verifiedGovtId = govtId;
+    if (workEmail != null) verifiedWorkEmail = workEmail;
+    if (phoneSelfie != null) verifiedPhoneSelfie = phoneSelfie;
+    if (rc != null) verifiedRc = rc;
+    trustScore = (70 + verificationCount * 7).clamp(70, 99);
+    if (verificationCount >= 3) profileBadge = 'Ambassador';
+    notifyListeners();
+  }
+
+  void setMaskedCalling(bool v) {
+    maskedCalling = v;
+    notifyListeners();
+  }
+
+  void setWomenOnlyDefault(bool v) {
+    womenOnlyDefault = v;
+    notifyListeners();
+  }
+
+  void setAutoShareLiveTrip(bool v) {
+    autoShareLiveTrip = v;
+    notifyListeners();
+  }
+
+  void setDarkMode(bool v) {
+    darkMode = v;
+    notifyListeners();
+  }
+
+  void addSosContact(String name, String phone) {
+    if (name.trim().isEmpty || phone.trim().isEmpty) return;
+    _sosContacts.add(
+      SosContact(
+        id: _uuid.v4().substring(0, 6),
+        name: name.trim(),
+        phone: phone.trim(),
+      ),
+    );
+    notifyListeners();
+  }
+
+  void removeSosContact(String id) {
+    _sosContacts.removeWhere((c) => c.id == id);
     notifyListeners();
   }
 
