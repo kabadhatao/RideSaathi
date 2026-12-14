@@ -3,8 +3,10 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
+import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/location_autocomplete_field.dart';
 
 class PublishRideScreen extends StatefulWidget {
   const PublishRideScreen({super.key});
@@ -43,6 +45,8 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   bool _prefAc = true;
   String _luggage = 'M';
   final Set<String> _vibes = {'AC On', 'Good Playlist'};
+  String? _selectedGarageId;
+  bool _didApplyGarage = false;
 
   int get _suggestedFare {
     final perKm = _vehicleType == 'bike' ? 1.8 : 2.4;
@@ -63,6 +67,20 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _didApplyGarage) return;
+      _didApplyGarage = true;
+      final garage = context.read<AppState>().garageVehicles;
+      final match = garage.where((v) => v.type == _vehicleType).toList();
+      if (match.isNotEmpty) {
+        _applyGarageVehicle(match.first);
+      }
+    });
+  }
+
+  @override
   void dispose() {
     _fromCity.dispose();
     _toCity.dispose();
@@ -74,6 +92,33 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
     _driverNote.dispose();
     _stopoverCtrl.dispose();
     super.dispose();
+  }
+
+  void _applyGarageVehicle(GarageVehicle vehicle) {
+    setState(() {
+      _selectedGarageId = vehicle.id;
+      _vehicleType = vehicle.type;
+      _carModel.text = vehicle.model;
+      _carColor.text = vehicle.color;
+      _helmetProvided = vehicle.helmetProvided;
+      if (vehicle.isBike) {
+        _seats = 1;
+        _price.text = '149';
+        _driverNote.text =
+            'Extra helmet ready · chill pace · flexible meetup near metro.';
+        _vibes
+          ..clear()
+          ..addAll({'No Smoking', 'Helmet Ready'});
+      } else {
+        if (_seats < 1) _seats = 3;
+        _price.text = '499';
+        _driverNote.text =
+            'AC on · soft playlist · flexible pickup near metro.';
+        _vibes
+          ..clear()
+          ..addAll({'AC On', 'Good Playlist'});
+      }
+    });
   }
 
   Future<void> _pickDateTime() async {
@@ -183,7 +228,14 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
 
   void _setVehicleType(String type) {
     if (_vehicleType == type) return;
+    final garage = context.read<AppState>().garageVehicles;
+    final match = garage.where((v) => v.type == type).toList();
+    if (match.isNotEmpty) {
+      _applyGarageVehicle(match.first);
+      return;
+    }
     setState(() {
+      _selectedGarageId = null;
       _vehicleType = type;
       if (type == 'bike') {
         _seats = 1;
@@ -326,6 +378,9 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
         return _CarStep(
           vehicleType: _vehicleType,
           onVehicleTypeChanged: _setVehicleType,
+          garageVehicles: context.watch<AppState>().garageVehicles,
+          selectedGarageId: _selectedGarageId,
+          onGarageSelected: _applyGarageVehicle,
           carModel: _carModel,
           carColor: _carColor,
           seats: _seats,
@@ -499,13 +554,30 @@ class _RouteStep extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 16),
-        TextField(controller: fromCity, decoration: const InputDecoration(labelText: 'From city')),
+        LocationAutocompleteField(
+          controller: fromCity,
+          labelText: 'From city',
+          hintText: 'Leaving from…',
+          enableCurrentLocation: true,
+          filledStyle: true,
+        ),
         const SizedBox(height: 12),
-        TextField(controller: fromPoint, decoration: const InputDecoration(labelText: 'Pickup point')),
+        TextField(
+          controller: fromPoint,
+          decoration: const InputDecoration(labelText: 'Pickup point'),
+        ),
         const SizedBox(height: 12),
-        TextField(controller: toCity, decoration: const InputDecoration(labelText: 'To city')),
+        LocationAutocompleteField(
+          controller: toCity,
+          labelText: 'To city',
+          hintText: 'Going to…',
+          filledStyle: true,
+        ),
         const SizedBox(height: 12),
-        TextField(controller: toPoint, decoration: const InputDecoration(labelText: 'Drop point')),
+        TextField(
+          controller: toPoint,
+          decoration: const InputDecoration(labelText: 'Drop point'),
+        ),
         const SizedBox(height: 16),
         Text(
           'Add Stopovers',
@@ -632,6 +704,9 @@ class _CarStep extends StatelessWidget {
   const _CarStep({
     required this.vehicleType,
     required this.onVehicleTypeChanged,
+    required this.garageVehicles,
+    required this.selectedGarageId,
+    required this.onGarageSelected,
     required this.carModel,
     required this.carColor,
     required this.seats,
@@ -656,6 +731,9 @@ class _CarStep extends StatelessWidget {
 
   final String vehicleType;
   final ValueChanged<String> onVehicleTypeChanged;
+  final List<GarageVehicle> garageVehicles;
+  final String? selectedGarageId;
+  final ValueChanged<GarageVehicle> onGarageSelected;
   final TextEditingController carModel;
   final TextEditingController carColor;
   final int seats;
@@ -681,6 +759,9 @@ class _CarStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final garageForType =
+        garageVehicles.where((v) => v.type == vehicleType).toList();
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -712,6 +793,53 @@ class _CarStep extends StatelessWidget {
             ),
           ],
         ),
+        if (garageForType.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'From My Garage',
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: garageForType.map((v) {
+              final selected = selectedGarageId == v.id;
+              return Material(
+                color: selected ? AppColors.charcoal : AppColors.card,
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                child: InkWell(
+                  onTap: () => onGarageSelected(v),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(
+                        color: selected
+                            ? AppColors.lime
+                            : AppColors.muted.withValues(alpha: 0.25),
+                      ),
+                    ),
+                    child: Text(
+                      '${v.model} · ${v.color}',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            color:
+                                selected ? AppColors.lime : AppColors.charcoal,
+                          ),
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
         const SizedBox(height: 16),
         TextField(
           controller: carModel,
@@ -801,8 +929,10 @@ class _CarStep extends StatelessWidget {
         ),
         SwitchListTile.adaptive(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Instant Book'),
-          subtitle: const Text('Skip approval · auto-confirm'),
+          title: const Text('Instant Booking'),
+          subtitle: const Text(
+            'On for Car & Bike · skip approval · auto-confirm',
+          ),
           value: instantBook,
           activeThumbColor: AppColors.charcoal,
           activeTrackColor: AppColors.lime,

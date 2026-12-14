@@ -6,6 +6,8 @@ import '../data/mock_rides.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import '../widgets/location_autocomplete_field.dart';
+import '../widgets/ride_request_sheet.dart';
 import '../widgets/tilt_3d_card.dart';
 import 'results_screen.dart';
 
@@ -16,10 +18,14 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with SingleTickerProviderStateMixin {
   final _fromController = TextEditingController();
   final _toController = TextEditingController();
   final _scrollController = ScrollController();
+  final _fromFocusNode = FocusNode();
+  final _searchSectionKey = GlobalKey();
+  late final AnimationController _instantController;
   DateTime _date = DateTime.now();
   int _passengers = 1;
   double _parallax = 0;
@@ -31,6 +37,10 @@ class _HomeScreenState extends State<HomeScreen> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    _instantController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
   }
 
   void _onScroll() {
@@ -41,10 +51,41 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _scrollController.removeListener(_onScroll);
+    _instantController.dispose();
     _fromController.dispose();
     _toController.dispose();
+    _fromFocusNode.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _onInstantSelected() async {
+    if (_mode == 1) {
+      setState(() => _mode = 0);
+    }
+    final target = _searchSectionKey.currentContext;
+    if (target != null) {
+      await Scrollable.ensureVisible(
+        target,
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+        alignment: 0.12,
+      );
+    } else if (_scrollController.hasClients) {
+      await _scrollController.animateTo(
+        (_scrollController.offset + 160).clamp(
+          0.0,
+          _scrollController.position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 350),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    if (!mounted) return;
+    // Let the scroll settle, then open keyboard + suggestions.
+    await Future<void>.delayed(const Duration(milliseconds: 40));
+    if (!mounted) return;
+    _fromFocusNode.requestFocus();
   }
 
   Future<void> _pickDate() async {
@@ -63,13 +104,15 @@ class _HomeScreenState extends State<HomeScreen> {
       context.read<AppState>().setShellIndex(1);
       return;
     }
-    final f = from ?? _fromController.text.trim();
-    final t = to ?? _toController.text.trim();
+    final f = (from ?? _fromController.text).trim();
+    final t = (to ?? _toController.text).trim();
     final state = context.read<AppState>();
+    // Normalize date to calendar day so time-of-day never skews search.
+    final searchDay = DateTime(_date.year, _date.month, _date.day);
     state.setSearch(
       from: f.isEmpty ? null : f,
       to: t.isEmpty ? null : t,
-      date: _date,
+      date: searchDay,
       passengers: _passengers,
     );
 
@@ -77,7 +120,7 @@ class _HomeScreenState extends State<HomeScreen> {
       final pass = state.autoMatchBestRide(
         from: f.isEmpty ? null : f,
         to: t.isEmpty ? null : t,
-        date: _date,
+        date: searchDay,
         passengers: _passengers,
       );
       if (!mounted) return;
@@ -96,11 +139,12 @@ class _HomeScreenState extends State<HomeScreen> {
     Navigator.of(context).push(
       PageRouteBuilder(
         pageBuilder: (context, animation, secondaryAnimation) => ResultsScreen(
-          initialFrom: f,
-          initialTo: t,
-          initialDate: _date,
+          initialFrom: f.isEmpty ? null : f,
+          initialTo: t.isEmpty ? null : t,
+          initialDate: searchDay,
           passengers: _passengers,
           recurringHint: _recurringCommute,
+          initialVehicleFilter: state.vehicleFilter,
         ),
         transitionsBuilder: (context, animation, secondaryAnimation, child) {
           return FadeTransition(
@@ -140,26 +184,17 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {});
   }
 
-  void _postRideRequest() {
-    final from = _fromController.text.trim().isEmpty
-        ? context.read<AppState>().homeCity
-        : _fromController.text.trim();
-    final to = _toController.text.trim().isEmpty
-        ? context.read<AppState>().officeCity
-        : _toController.text.trim();
-    context.read<AppState>().postRideRequest(
-          fromCity: from,
-          toCity: to,
-          when: _date,
-          seats: _passengers,
-          note: _recurringCommute
-              ? 'Recurring Mon–Fri commute request'
-              : 'Looking for a seat — drivers can invite me',
-        );
-    if (!mounted) return;
-    showAppSnack(
-      context,
-      'Ride request live · $from → $to · drivers can invite you',
+  Future<void> _postRideRequest() async {
+    final state = context.read<AppState>();
+    await showRideRequestSheet(
+      context: context,
+      initialFrom: _fromController.text.trim(),
+      initialTo: _toController.text.trim(),
+      initialDate: _date,
+      initialSeats: _passengers,
+      initialVehiclePref: state.vehicleFilter == 'instant'
+          ? 'all'
+          : state.vehicleFilter,
     );
   }
 
@@ -227,12 +262,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       const SizedBox(height: AppSpacing.sm),
                       _VehicleTypeToggle(
                         value: context.watch<AppState>().vehicleFilter,
+                        instantController: _instantController,
                         onChanged: (v) {
                           context.read<AppState>().setVehicleFilter(v);
                           if (v == 'bike' && _passengers > 1) {
                             setState(() => _passengers = 1);
                           } else {
                             setState(() {});
+                          }
+                          if (v == 'instant') {
+                            _onInstantSelected();
                           }
                         },
                       )
@@ -264,9 +303,12 @@ class _HomeScreenState extends State<HomeScreen> {
                           .animate()
                           .fadeIn(delay: 90.ms, duration: 360.ms),
                       const SizedBox(height: AppSpacing.sm),
-                      _SearchPill(
+                      KeyedSubtree(
+                        key: _searchSectionKey,
+                        child: _SearchPill(
                         fromController: _fromController,
                         toController: _toController,
+                        fromFocusNode: _fromFocusNode,
                         date: _date,
                         passengers: _passengers,
                         maxPassengers:
@@ -279,6 +321,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onPassengersChanged: (v) =>
                             setState(() => _passengers = v),
                         onSearch: () => _search(),
+                      ),
                       )
                           .animate()
                           .fadeIn(delay: 120.ms, duration: 400.ms)
@@ -898,16 +941,17 @@ class _VehicleTypeToggle extends StatelessWidget {
   const _VehicleTypeToggle({
     required this.value,
     required this.onChanged,
+    required this.instantController,
   });
 
   final String value;
   final ValueChanged<String> onChanged;
+  final AnimationController instantController;
 
   static const _options = [
     ('all', 'All', Icons.apps_rounded),
     ('car', 'Car', Icons.directions_car_filled_rounded),
     ('bike', 'Bike', Icons.two_wheeler_rounded),
-    ('ev', 'EV', Icons.electric_car_rounded),
   ];
 
   @override
@@ -921,42 +965,131 @@ class _VehicleTypeToggle extends StatelessWidget {
         boxShadow: AppShadows.soft,
       ),
       child: Row(
-        children: _options.map((opt) {
-          final selected = value == opt.$1;
-          return Expanded(
-            child: GestureDetector(
-              onTap: () => onChanged(opt.$1),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 220),
-                curve: Curves.easeOutCubic,
-                padding: const EdgeInsets.symmetric(vertical: 10),
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.charcoal : Colors.transparent,
-                  borderRadius: BorderRadius.circular(AppRadii.pill),
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      opt.$3,
-                      size: 15,
-                      color: selected ? AppColors.lime : AppColors.muted,
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      opt.$2,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: selected ? AppColors.lime : AppColors.muted,
-                            fontSize: 11,
-                          ),
-                    ),
-                  ],
+        children: [
+          ..._options.map((opt) {
+            final selected = value == opt.$1;
+            return Expanded(
+              child: GestureDetector(
+                onTap: () => onChanged(opt.$1),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: selected ? AppColors.charcoal : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadii.pill),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        opt.$3,
+                        size: 15,
+                        color: selected ? AppColors.lime : AppColors.muted,
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        opt.$2,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              fontWeight: FontWeight.w800,
+                              color:
+                                  selected ? AppColors.lime : AppColors.muted,
+                              fontSize: 11,
+                            ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
+            );
+          }),
+          Expanded(
+            child: _InstantTab(
+              selected: value == 'instant',
+              controller: instantController,
+              onTap: () => onChanged('instant'),
             ),
-          );
-        }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Instant tab — same flat pill as All/Car/Bike; only the bolt icon animates.
+class _InstantTab extends StatelessWidget {
+  const _InstantTab({
+    required this.selected,
+    required this.controller,
+    required this.onTap,
+  });
+
+  final bool selected;
+  final AnimationController controller;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = selected ? AppColors.lime : AppColors.muted;
+
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.charcoal : Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedBuilder(
+              animation: controller,
+              builder: (context, child) {
+                final t =
+                    Curves.easeInOutSine.transform(controller.value);
+                final scale = 0.85 + (0.43 * t); // 0.85 → 1.28
+                final color = selected
+                    ? Color.lerp(
+                        const Color(0xFFC6F432),
+                        Colors.white,
+                        t,
+                      )!
+                    : Color.lerp(
+                        const Color(0xFF475569),
+                        const Color(0xFF84CC16),
+                        t,
+                      )!;
+                return Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.002)
+                    ..rotateY((t - 0.5) * 0.9)
+                    ..scaleByDouble(scale, scale, 1, 1),
+                  child: Transform.translate(
+                    offset: Offset(0, -3.5 * t),
+                    child: Icon(
+                      Icons.bolt_rounded,
+                      size: 15,
+                      color: color,
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 2),
+            Text(
+              'Instant',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: textColor,
+                    fontSize: 11,
+                  ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -966,6 +1099,7 @@ class _SearchPill extends StatelessWidget {
   const _SearchPill({
     required this.fromController,
     required this.toController,
+    this.fromFocusNode,
     required this.date,
     required this.passengers,
     this.maxPassengers = 6,
@@ -978,6 +1112,7 @@ class _SearchPill extends StatelessWidget {
 
   final TextEditingController fromController;
   final TextEditingController toController;
+  final FocusNode? fromFocusNode;
   final DateTime date;
   final int passengers;
   final int maxPassengers;
@@ -1023,21 +1158,16 @@ class _SearchPill extends StatelessWidget {
                 const _RouteDot(filled: true),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: TextField(
+                  child: LocationAutocompleteField(
                     controller: fromController,
-                    decoration: const InputDecoration(
-                      hintText: 'Leaving from…',
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      isDense: true,
-                    ),
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                        ),
+                    focusNode: fromFocusNode,
+                    hintText: 'Leaving from…',
+                    enableCurrentLocation: true,
+                    textStyle:
+                        Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
                   ),
                 ),
                 _IconAction(
@@ -1073,21 +1203,14 @@ class _SearchPill extends StatelessWidget {
                 const _RouteDot(filled: false),
                 const SizedBox(width: 14),
                 Expanded(
-                  child: TextField(
+                  child: LocationAutocompleteField(
                     controller: toController,
-                    decoration: const InputDecoration(
-                      hintText: 'Going to…',
-                      filled: false,
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      contentPadding: EdgeInsets.zero,
-                      isDense: true,
-                    ),
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.2,
-                        ),
+                    hintText: 'Going to…',
+                    textStyle:
+                        Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.2,
+                            ),
                   ),
                 ),
               ],
@@ -1351,9 +1474,11 @@ class _TrustBento extends StatelessWidget {
                   onPrimary: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const ResultsScreen(
+                        builder: (_) => ResultsScreen(
                           initialFrom: 'Delhi',
                           initialTo: 'Jaipur',
+                          initialVehicleFilter:
+                              context.read<AppState>().vehicleFilter,
                         ),
                       ),
                     );
@@ -1458,9 +1583,11 @@ class _TrustBento extends StatelessWidget {
                   onSecondary: () {
                     Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => const ResultsScreen(
+                        builder: (_) => ResultsScreen(
                           initialFrom: 'Mumbai',
                           initialTo: 'Pune',
+                          initialVehicleFilter:
+                              context.read<AppState>().vehicleFilter,
                         ),
                       ),
                     );

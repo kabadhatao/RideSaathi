@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -7,6 +10,11 @@ import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import '../widgets/account_settings_sheets.dart';
+import '../widgets/govt_id_verification_sheet.dart';
+import '../widgets/rc_verification_sheet.dart';
+import '../widgets/selfie_verification_sheet.dart';
+import '../widgets/work_email_sheet.dart';
 import 'wallet_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -41,21 +49,13 @@ class _ProfileScreenState extends State<ProfileScreen>
           context: context,
           title: 'Public profile',
           body:
-              '${state.profileName} · Newcomer\n${state.profileBio}\n\nMembers see your rating, verified badges, and reviews before booking.',
+              '${state.profileName} · ${state.profileBadge}\n${state.profileBio}\n\nMembers see your rating, verified badges, and reviews before booking.',
           primaryLabel: 'Edit details',
           onPrimary: () => _handleAction('Edit personal details'),
         );
         return;
       case 'Add profile picture':
-        showAppSheet(
-          context: context,
-          title: 'Add profile picture',
-          body:
-              'Upload a clear face photo. Profiles with photos get booked ~3× more often.',
-          primaryLabel: 'Choose photo',
-          onPrimary: () => showAppSnack(context, 'Photo picker ready (demo)'),
-          secondaryLabel: 'Maybe later',
-        );
+        _showProfilePhotoSheet();
         return;
       case 'Edit personal details':
         _showEditDetailsSheet();
@@ -84,111 +84,73 @@ class _ProfileScreenState extends State<ProfileScreen>
         );
         return;
       case 'Verify Govt. ID':
-        showAppSheet(
-          context: context,
-          title: 'Verify Govt. ID',
-          body:
-              'Upload Aadhaar / DL to unlock the Verified badge. Takes about 2 minutes.',
-          primaryLabel: 'Start verification',
-          onPrimary: () {
-            state.setVerification(govtId: true);
-            showAppSnack(context, 'Govt ID verified (demo)');
-          },
-          secondaryLabel: 'Not now',
-        );
+        showGovtIdVerificationSheet(context).then((_) {
+          if (!mounted) return;
+          if (context.read<AppState>().verifiedGovtId) {
+            showAppSnack(context, 'Govt ID verified · trust updated');
+          }
+        });
         return;
       case 'Confirm email':
-        showAppSheet(
-          context: context,
-          title: 'Work / College Email',
-          body: 'Confirm your Infosys / campus email for Corporate Verified.',
-          primaryLabel: 'Verify email',
-          onPrimary: () {
-            state.setVerification(workEmail: true);
-            showAppSnack(context, 'Work email verified');
-          },
-        );
+        showWorkEmailVerificationSheet(context).then((_) {
+          if (!mounted) return;
+          if (context.read<AppState>().verifiedWorkEmail) {
+            showAppSnack(context, 'Work/college email verified');
+          }
+        });
         return;
       case 'Confirm phone':
-        showAppSheet(
-          context: context,
-          title: 'Phone & Selfie',
-          body: 'Add mobile + quick selfie for pickup OTPs and safety.',
-          primaryLabel: 'Verify now',
-          onPrimary: () {
-            state.setVerification(phoneSelfie: true);
-            showAppSnack(context, 'Phone & selfie verified (demo)');
-          },
-        );
+        showSelfieVerificationSheet(context).then((_) {
+          if (!mounted) return;
+          if (context.read<AppState>().verifiedPhoneSelfie) {
+            showAppSnack(context, 'Phone & live selfie verified');
+          }
+        });
         return;
       case 'Verify RC':
-        showAppSheet(
-          context: context,
-          title: 'RC Verified',
-          body: 'Upload RC photo for your garage vehicles.',
-          primaryLabel: 'Upload RC',
-          onPrimary: () {
-            state.setVerification(rc: true);
-            showAppSnack(context, 'RC verified (demo)');
-          },
-        );
+        showRcVerificationSheet(context).then((_) {
+          if (!mounted) return;
+          if (context.read<AppState>().verifiedRc) {
+            showAppSnack(context, 'RC verified · trust updated');
+          }
+        });
         return;
       case 'Redeem vouchers':
-        showAppSheet(
-          context: context,
-          title: 'Redeem Fuel Vouchers',
-          body:
-              'Convert Points to Indian Oil / HPCL e-vouchers. 500 Points = ₹50 voucher (demo).',
-          primaryLabel: 'Redeem 500 Points',
-          onPrimary: () => showAppSnack(context, 'Fuel voucher added to wallet'),
-          secondaryLabel: 'Later',
-        );
+        showFuelVoucherSheet(context);
         return;
       case 'Refer & Earn':
-        showAppSheet(
-          context: context,
-          title: 'Refer & Earn ₹100',
-          body:
-              'Share code ${state.referralCode}. You + friend both get ₹100 wallet credit after first ride.',
-          primaryLabel: 'Copy code',
-          onPrimary: () {
-            final code = state.referralCode;
-            Clipboard.setData(ClipboardData(text: code));
-            showAppSnack(context, 'Copied $code');
-          },
-          secondaryLabel: 'Close',
+      case 'Copy referral':
+        Clipboard.setData(ClipboardData(text: state.referralCode));
+        showAppSnack(
+          context,
+          'Referral code ${state.referralCode} copied!',
         );
+        return;
+      case 'Invite friends':
+        showInviteShareSheet(context);
         return;
       case 'SOS contacts':
         _showSosContactsSheet();
         return;
       case 'Saved routes':
-        showAppSheet(
-          context: context,
-          title: 'Saved Routes',
-          body:
-              '${state.homeLabel} ↔ ${state.officeLabel}\nTap Home → Office on Explore for 1-tap commute search.',
-          primaryLabel: 'Go to Explore',
-          onPrimary: () => state.setShellIndex(0),
-        );
+        showSavedRoutesSheet(context);
         return;
       case 'Help support':
-        showAppSheet(
-          context: context,
-          title: '24×7 Help & Safety Support',
-          body:
-              'Safety line, booking help, and refunds. Chat with us or call the masked safety desk.',
-          primaryLabel: 'Open Inbox',
-          onPrimary: () => state.setShellIndex(3),
-          secondaryLabel: 'Close',
-        );
+        showSupportSheet(context);
         return;
       case 'Terms':
         showAppSheet(
           context: context,
           title: 'Terms & Privacy',
           body:
-              'RideSaathi Terms of Use · Privacy Policy · Community guidelines. Last updated Dec 2026.',
+              'RideSaathi carpooling safety guidelines\n\n'
+              '• Verify IDs before sharing rides\n'
+              '• Use masked calling for privacy\n'
+              '• Share live trip with SOS contacts\n'
+              '• Zero-commission fuel-share pricing\n\n'
+              'Privacy: we store only what you need for booking & safety. '
+              'You can export or delete your data anytime.\n\n'
+              'Last updated Dec 2026.',
           primaryLabel: 'Got it',
         );
         return;
@@ -198,123 +160,209 @@ class _ProfileScreenState extends State<ProfileScreen>
         );
         return;
       case 'Payment methods':
-        showAppSheet(
-          context: context,
-          title: 'Payment methods',
-          body: 'UPI, cards, and net banking. Default: UPI (₹).',
-          primaryLabel: 'Add UPI ID',
-          onPrimary: () => showAppSnack(context, 'UPI linked (demo)'),
-          secondaryLabel: 'Open wallet',
-          onSecondary: () {
-            if (!context.mounted) return;
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const WalletScreen()),
-            );
-          },
-        );
+        showPaymentMethodsSheet(context);
         return;
       case 'Ride receipts':
-        showAppSheet(
-          context: context,
-          title: 'Ride receipts',
-          body: state.passes.isEmpty
-              ? 'No bookings yet. Receipts appear here after you travel.'
-              : '${state.passes.length} receipt(s) ready · GST invoices in PDF.',
-          primaryLabel: state.passes.isEmpty ? 'Find a ride' : 'Download latest',
-          onPrimary: () {
-            if (state.passes.isEmpty) {
-              state.setShellIndex(0);
-            } else {
-              showAppSnack(context, 'Receipt downloaded (demo)');
-            }
-          },
-        );
+        showRideReceiptsSheet(context);
         return;
       case 'Ride alerts':
         _showAlertsSheet();
         return;
       case 'Notifications':
-        showAppSheet(
-          context: context,
-          title: 'Notifications',
-          body: 'Push, email, and SMS for bookings, chats, and ride alerts.',
-          primaryLabel: 'Save preferences',
-          onPrimary: () => showAppSnack(context, 'Notification prefs saved'),
-        );
-        return;
-      case 'Women-only default':
-        showAppSheet(
-          context: context,
-          title: 'Women-only default',
-          body:
-              'When enabled, Explore search prefers Women-Only rides first.',
-          primaryLabel: 'Enable',
-          onPrimary: () =>
-              showAppSnack(context, 'Women-only preference enabled'),
-          secondaryLabel: 'Keep off',
-        );
+        showNotificationsSheet(context);
         return;
       case 'Language':
-        showAppSheet(
-          context: context,
-          title: 'Language',
-          body: 'Currently English (India). Hindi coming soon.',
-          primaryLabel: 'Keep English',
-        );
-        return;
-      case 'Help centre':
-        showAppSheet(
-          context: context,
-          title: 'Help centre',
-          body:
-              'FAQs for booking, cancel refunds, and safety. Chat with support anytime.',
-          primaryLabel: 'Open Inbox',
-          onPrimary: () => state.setShellIndex(3),
-          secondaryLabel: 'Close',
-        );
-        return;
-      case 'Privacy':
-        showAppSheet(
-          context: context,
-          title: 'Privacy & data',
-          body:
-              'Manage what other members see. You can request data export or deletion anytime.',
-          primaryLabel: 'Got it',
-        );
+        showLanguageSheet(context);
         return;
       case 'About':
         showAppSheet(
           context: context,
           title: 'About RideSaathi',
-          body: 'Version 1.0.0 · Gen-Z carpooling for India · Prices in ₹',
+          body:
+              'Version 1.0.0\n\n'
+              'Gen-Z carpooling for India — Car & Bike, Instant Book, '
+              'zero-commission fuel-share.\n\n'
+              'Built for safer, cheaper everyday rides.',
           primaryLabel: 'Explore rides',
           onPrimary: () => state.setShellIndex(0),
         );
         return;
       case 'Signed out (demo)':
+      case 'Log out':
         showAppSheet(
           context: context,
           title: 'Log out?',
-          body: 'You can sign back in anytime. Bookings stay in Your rides.',
+          body: 'You can sign back in anytime. Bookings stay on this device.',
           primaryLabel: 'Log out',
-          onPrimary: () => showAppSnack(context, 'Logged out (demo)'),
+          onPrimary: () {
+            state.setShellIndex(0);
+            showAppSnack(context, 'Logged out');
+          },
           secondaryLabel: 'Stay signed in',
         );
         return;
       case 'Close account':
         showAppSheet(
           context: context,
-          title: 'Close account',
+          title: 'Close account?',
           body:
-              'This permanently deletes your profile. Cancel open bookings first.',
+              'This clears all saved profile, wallet, garage, and preference data on this device.',
           primaryLabel: 'Keep account',
           secondaryLabel: 'Close account',
-          onSecondary: () =>
-              showAppSnack(context, 'Account closure requested (demo)'),
+          onSecondary: () {
+            final navigatorContext = context;
+            state.clearAllPersistedUserData().then((_) {
+              if (!navigatorContext.mounted) return;
+              showAppSnack(navigatorContext, 'Account data cleared');
+              state.setShellIndex(0);
+            });
+          },
         );
         return;
       default:
         showAppSnack(context, action);
+    }
+  }
+
+  Future<void> _showProfilePhotoSheet() async {
+    if (!mounted) return;
+    final hostContext = context;
+    await showModalBottomSheet<void>(
+      context: hostContext,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final bottom = MediaQuery.paddingOf(ctx).bottom;
+        return Container(
+          margin: const EdgeInsets.all(12),
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 16 + bottom),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(AppRadii.xxl),
+            boxShadow: AppShadows.lift,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: AppColors.softGray,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Add profile picture',
+                style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.3,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Upload a clear face photo. Profiles with photos get booked ~3× more often.',
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.muted,
+                      height: 1.45,
+                    ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _pickProfileImage(ImageSource.camera);
+                    });
+                  },
+                  icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                  label: const Text('Take a Photo'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.charcoal,
+                    foregroundColor: AppColors.lime,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(ctx).pop();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      _pickProfileImage(ImageSource.gallery);
+                    });
+                  },
+                  icon: const Icon(Icons.photo_library_rounded, size: 18),
+                  label: const Text('Choose from Gallery'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: AppColors.charcoal,
+                    side: const BorderSide(color: AppColors.softGray),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(AppRadii.md),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('Maybe later'),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _pickProfileImage(ImageSource source) async {
+    if (!mounted) return;
+    try {
+      final picker = ImagePicker();
+      final file = await picker.pickImage(
+        source: source,
+        preferredCameraDevice: CameraDevice.front,
+        maxWidth: 800,
+        maxHeight: 800,
+        imageQuality: 85,
+      );
+      if (file == null || !mounted) return;
+      final ok =
+          await context.read<AppState>().setProfileImageFromPath(file.path);
+      if (!mounted) return;
+      if (ok) {
+        showAppSnack(context, 'Profile photo updated');
+      } else {
+        showAppSnack(context, 'Could not save profile photo');
+      }
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      final denied = e.code.toLowerCase().contains('permission') ||
+          (e.message?.toLowerCase().contains('permission') ?? false);
+      showAppSnack(
+        context,
+        denied
+            ? 'Camera or photos permission denied'
+            : 'Could not open camera or gallery',
+      );
+    } catch (_) {
+      if (!mounted) return;
+      showAppSnack(context, 'Could not open camera or gallery');
     }
   }
 
@@ -395,7 +443,8 @@ class _ProfileScreenState extends State<ProfileScreen>
   void _showEditBioSheet() {
     if (!mounted) return;
     final state = context.read<AppState>();
-    final bioCtrl = TextEditingController(text: state.profileBio);
+    final nameCtrl = TextEditingController(text: state.userName);
+    final bioCtrl = TextEditingController(text: state.userBio);
     final hostContext = context;
 
     showModalBottomSheet<void>(
@@ -419,24 +468,32 @@ class _ProfileScreenState extends State<ProfileScreen>
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Mini bio',
+                  'Edit bio',
                   style: Theme.of(ctx).textTheme.titleLarge?.copyWith(
                         fontWeight: FontWeight.w900,
                       ),
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Keep it short — city, vibe, travel style.',
+                  'Name + short vibe — shown on your public profile card.',
                   style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                         color: AppColors.muted,
                       ),
                 ),
                 const SizedBox(height: 14),
                 TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Display name',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
                   controller: bioCtrl,
                   maxLines: 4,
                   maxLength: 140,
                   decoration: const InputDecoration(
+                    labelText: 'Mini bio',
                     hintText: 'e.g. Mumbai ↔ Pune regular · AC + chai stops',
                   ),
                 ),
@@ -445,14 +502,17 @@ class _ProfileScreenState extends State<ProfileScreen>
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: () {
-                      state.updateProfile(bio: bioCtrl.text);
+                      state.updateProfile(
+                        name: nameCtrl.text,
+                        bio: bioCtrl.text,
+                      );
                       Navigator.of(ctx).pop();
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (!hostContext.mounted) return;
-                        showAppSnack(hostContext, 'Bio updated');
+                        showAppSnack(hostContext, 'Profile updated');
                       });
                     },
-                    child: const Text('Save bio'),
+                    child: const Text('Save'),
                   ),
                 ),
               ],
@@ -461,7 +521,10 @@ class _ProfileScreenState extends State<ProfileScreen>
         );
       },
     ).whenComplete(() {
-      WidgetsBinding.instance.addPostFrameCallback((_) => bioCtrl.dispose());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        nameCtrl.dispose();
+        bioCtrl.dispose();
+      });
     });
   }
 
@@ -789,6 +852,16 @@ class _ProfileScreenState extends State<ProfileScreen>
                       width: double.infinity,
                       child: ElevatedButton(
                         onPressed: () {
+                          final digits = phoneCtrl.text
+                              .replaceAll(RegExp(r'\D'), '');
+                          if (nameCtrl.text.trim().isEmpty ||
+                              digits.length < 10) {
+                            showAppSnack(
+                              hostContext,
+                              'Enter name + 10-digit phone',
+                            );
+                            return;
+                          }
                           state.addSosContact(nameCtrl.text, phoneCtrl.text);
                           nameCtrl.clear();
                           phoneCtrl.clear();
@@ -796,7 +869,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                           if (!hostContext.mounted) return;
                           showAppSnack(hostContext, 'SOS contact added');
                         },
-                        child: const Text('Add contact'),
+                        child: const Text('+ Add Contact'),
                       ),
                     ),
                   ],
@@ -1040,6 +1113,39 @@ class _AboutYouTab extends StatelessWidget {
   }
 }
 
+class _ProfileAvatarImage extends StatelessWidget {
+  const _ProfileAvatarImage({this.path});
+
+  final String? path;
+
+  @override
+  Widget build(BuildContext context) {
+    final imagePath = path;
+    if (imagePath != null &&
+        imagePath.isNotEmpty &&
+        File(imagePath).existsSync()) {
+      return ClipOval(
+        child: Image.file(
+          File(imagePath),
+          width: 72,
+          height: 72,
+          fit: BoxFit.cover,
+          errorBuilder: (context, error, stackTrace) => const Icon(
+            Icons.person_rounded,
+            size: 36,
+            color: AppColors.mutedSoft,
+          ),
+        ),
+      );
+    }
+    return const Icon(
+      Icons.person_rounded,
+      size: 36,
+      color: AppColors.mutedSoft,
+    );
+  }
+}
+
 class _HeroTrustCard extends StatelessWidget {
   const _HeroTrustCard({required this.onAction});
   final ValueChanged<String> onAction;
@@ -1072,8 +1178,8 @@ class _HeroTrustCard extends StatelessWidget {
                         border: Border.all(color: AppColors.lime, width: 2.5),
                         color: const Color(0xFF334155),
                       ),
-                      child: const Icon(Icons.person_rounded,
-                          size: 36, color: AppColors.mutedSoft),
+                      clipBehavior: Clip.antiAlias,
+                      child: _ProfileAvatarImage(path: state.profileImagePath),
                     ),
                     Positioned(
                       right: 0,
@@ -1160,7 +1266,7 @@ class _HeroTrustCard extends StatelessWidget {
           Row(
             children: [
               Text(
-                'Trust Score / 100',
+                'Trust Score ${state.trustScore}/100',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       color: Colors.white60,
                       fontWeight: FontWeight.w600,
@@ -1405,6 +1511,8 @@ class _VibeChipsSection extends StatelessWidget {
     'No Smoking',
     'Pets OK',
     'AC On',
+    'Quiet Ride',
+    'Women-Friendly',
   ];
 
   @override
@@ -1421,14 +1529,14 @@ class _VibeChipsSection extends StatelessWidget {
         spacing: 8,
         runSpacing: 8,
         children: options.map((o) {
-          final on = state.travelPreferences.contains(o);
+          final on = state.selectedVibes.contains(o);
           return FilterChip(
             label: Text(o),
             selected: on,
             onSelected: (_) => state.toggleTravelPreference(o),
             selectedColor: AppColors.lime,
             checkmarkColor: AppColors.charcoal,
-            labelStyle: TextStyle(
+            labelStyle: const TextStyle(
               fontWeight: FontWeight.w700,
               color: AppColors.charcoal,
             ),
@@ -1440,6 +1548,196 @@ class _VibeChipsSection extends StatelessWidget {
 }
 
 class _BuddiesCommunitiesReviews extends StatelessWidget {
+  static const _communitySuggestions = [
+    'Cyber Hub',
+    'DU North Campus',
+    'Infosys Noida',
+    'Women-Only Pink Pool',
+    'Green Corridor',
+  ];
+
+  Future<void> _showJoinCommunitySheet(BuildContext context) async {
+    final state = context.read<AppState>();
+    final customCtrl = TextEditingController();
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final bottom = MediaQuery.viewInsetsOf(ctx).bottom +
+            MediaQuery.paddingOf(ctx).bottom;
+        final joined = state.joinedCommunities.map((e) => e.toLowerCase()).toSet();
+        final suggestions = _communitySuggestions
+            .where((c) => !joined.contains(c.toLowerCase()))
+            .toList();
+        return Padding(
+          padding: EdgeInsets.only(bottom: bottom),
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+            decoration: BoxDecoration(
+              color: AppColors.card,
+              borderRadius: BorderRadius.circular(AppRadii.xxl),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Join a community',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                ),
+                const SizedBox(height: 12),
+                if (suggestions.isNotEmpty)
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: suggestions
+                        .map(
+                          (c) => ActionChip(
+                            label: Text(c),
+                            onPressed: () {
+                              state.joinCommunity(c);
+                              Navigator.of(ctx).pop();
+                              showAppSnack(context, 'Joined $c');
+                            },
+                          ),
+                        )
+                        .toList(),
+                  ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: customCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Or type a workplace / campus',
+                    hintText: 'e.g. TCS Gurgaon',
+                  ),
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: ElevatedButton(
+                    onPressed: () {
+                      final name = customCtrl.text.trim();
+                      if (name.isEmpty) return;
+                      state.joinCommunity(name);
+                      Navigator.of(ctx).pop();
+                      showAppSnack(context, 'Joined $name');
+                    },
+                    child: const Text('Join'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+    customCtrl.dispose();
+  }
+
+  void _showReviewsSheet(BuildContext context, {required bool received}) {
+    final state = context.read<AppState>();
+    final list = state.reviews.where((r) => r.isReceived == received).toList();
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) {
+        final bottom = MediaQuery.paddingOf(ctx).bottom;
+        return Container(
+          margin: const EdgeInsets.all(12),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+          ),
+          padding: EdgeInsets.fromLTRB(20, 18, 20, 16 + bottom),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(AppRadii.xxl),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                received ? 'Reviews received' : 'Reviews given',
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+              const SizedBox(height: 12),
+              Expanded(
+                child: list.isEmpty
+                    ? Center(
+                        child: Text(
+                          received
+                              ? 'No reviews received yet.'
+                              : 'No reviews given yet.',
+                          style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                                color: AppColors.muted,
+                              ),
+                        ),
+                      )
+                    : ListView.separated(
+                        itemCount: list.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 10),
+                        itemBuilder: (context, i) {
+                          final r = list[i];
+                          return Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: AppColors.background,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: Text(
+                                        r.author,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                    ),
+                                    Text(
+                                      '★ ${r.rating.toStringAsFixed(1)}',
+                                      style: TextStyle(
+                                        color: AppColors.muted,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                if (r.comment.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(r.comment),
+                                ],
+                                const SizedBox(height: 4),
+                                Text(
+                                  r.whenLabel,
+                                  style: TextStyle(
+                                    color: AppColors.mutedSoft,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final s = context.watch<AppState>();
@@ -1449,60 +1747,117 @@ class _BuddiesCommunitiesReviews extends StatelessWidget {
         _BentoBlock(
           title: 'Commute Buddies',
           subtitle: 'Favorite co-riders',
-          child: SizedBox(
-            height: 86,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: s.commuteBuddies.length,
-              separatorBuilder: (c, i) => const SizedBox(width: 10),
-              itemBuilder: (context, i) {
-                final b = s.commuteBuddies[i];
-                return Container(
-                  width: 140,
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.background,
-                    borderRadius: BorderRadius.circular(14),
+          child: s.commuteBuddies.isEmpty
+              ? Text(
+                  'No commute buddies yet · Complete a ride to connect',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                )
+              : SizedBox(
+                  height: 96,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: s.commuteBuddies.length,
+                    separatorBuilder: (c, i) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final b = s.commuteBuddies[i];
+                      return Container(
+                        width: 156,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.background,
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    b.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                InkWell(
+                                  onTap: () {
+                                    context
+                                        .read<AppState>()
+                                        .removeCommuteBuddy(b.driverId);
+                                    showAppSnack(
+                                      context,
+                                      'Removed ${b.name}',
+                                    );
+                                  },
+                                  child: const Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '★ ${b.rating}',
+                              style: TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            Text(
+                              b.routeLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: AppColors.mutedSoft,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(b.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w800)),
-                      Text('★ ${b.rating}',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 12)),
-                      Text(b.routeLabel,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                              color: AppColors.mutedSoft, fontSize: 11)),
-                    ],
-                  ),
-                );
-              },
-            ),
-          ),
+                ),
         ),
         const SizedBox(height: AppSpacing.md),
         _BentoBlock(
           title: 'Communities',
           subtitle: 'Verified Office & Campus Circles',
-          child: Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: s.joinedCommunities
-                .map(
-                  (c) => Chip(
-                    avatar: const Icon(Icons.groups_rounded, size: 16),
-                    label: Text(c),
-                    backgroundColor: AppColors.background,
-                  ),
-                )
-                .toList(),
+          trailing: TextButton(
+            onPressed: () => _showJoinCommunitySheet(context),
+            child: const Text('+ Join'),
           ),
+          child: s.joinedCommunities.isEmpty
+              ? Text(
+                  'No communities joined yet · + Join',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                )
+              : Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: s.joinedCommunities
+                      .map(
+                        (c) => Chip(
+                          avatar: const Icon(Icons.groups_rounded, size: 16),
+                          label: Text(c),
+                          backgroundColor: AppColors.background,
+                          deleteIcon: const Icon(Icons.close_rounded, size: 16),
+                          onDeleted: () {
+                            context.read<AppState>().leaveCommunity(c);
+                            showAppSnack(context, 'Left $c');
+                          },
+                        ),
+                      )
+                      .toList(),
+                ),
         ),
         const SizedBox(height: AppSpacing.md),
         _BentoBlock(
@@ -1513,16 +1868,18 @@ class _BuddiesCommunitiesReviews extends StatelessWidget {
               Expanded(
                 child: _ReviewPill(
                   label: 'Received',
-                  value: '${s.reviewsReceived}',
+                  value: '${s.ratingsReceivedCount}',
                   color: AppColors.lime,
+                  onTap: () => _showReviewsSheet(context, received: true),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _ReviewPill(
                   label: 'Given',
-                  value: '${s.reviewsGiven}',
+                  value: '${s.ratingsGivenCount}',
                   color: AppColors.verified,
+                  onTap: () => _showReviewsSheet(context, received: false),
                 ),
               ),
             ],
@@ -1538,31 +1895,41 @@ class _ReviewPill extends StatelessWidget {
     required this.label,
     required this.value,
     required this.color,
+    this.onTap,
   });
   final String label;
   final String value;
   final Color color;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
         borderRadius: BorderRadius.circular(14),
-      ),
-      child: Column(
-        children: [
-          Text(value,
-              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  )),
-          Text(label,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w700,
-                  )),
-        ],
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            children: [
+              Text(
+                value,
+                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1681,7 +2048,7 @@ class _AccountTab extends StatelessWidget {
         ).animate().fadeIn(delay: 120.ms),
         const SizedBox(height: AppSpacing.xl),
         GestureDetector(
-          onTap: () => onAction('Signed out (demo)'),
+          onTap: () => onAction('Log out'),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(vertical: 16),
@@ -1726,21 +2093,22 @@ class _ReferCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final code = context.watch<AppState>().referralCode;
-    return GestureDetector(
-      onTap: () => onAction('Refer & Earn'),
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          gradient: const LinearGradient(
-            colors: [AppColors.charcoal, Color(0xFF1E293B)],
-          ),
-          borderRadius: BorderRadius.circular(AppRadii.xl),
-          boxShadow: AppShadows.lift,
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AppColors.charcoal, Color(0xFF1E293B)],
         ),
-        child: Row(
-          children: [
-            Expanded(
+        borderRadius: BorderRadius.circular(AppRadii.xl),
+        boxShadow: AppShadows.lift,
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: GestureDetector(
+              onTap: () => onAction('Copy referral'),
+              behavior: HitTestBehavior.opaque,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1761,22 +2129,26 @@ class _ReferCard extends StatelessWidget {
                 ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(
-                color: AppColors.lime,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text(
-                'Invite',
-                style: TextStyle(
-                  fontWeight: FontWeight.w900,
-                  color: AppColors.charcoal,
+          ),
+          Material(
+            color: AppColors.lime,
+            borderRadius: BorderRadius.circular(12),
+            child: InkWell(
+              onTap: () => onAction('Invite friends'),
+              borderRadius: BorderRadius.circular(12),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Text(
+                  'Invite',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w900,
+                    color: AppColors.charcoal,
+                  ),
                 ),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1855,7 +2227,19 @@ class _PrefsSection extends StatelessWidget {
             leading: const Icon(Icons.notifications_none_rounded),
             title: const Text('Notifications',
                 style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('Push, email & SMS'),
+            subtitle: Text(
+              [
+                if (s.notifyPush) 'Push',
+                if (s.notifyEmail) 'Email',
+                if (s.notifySms) 'SMS',
+              ].isEmpty
+                  ? 'All off'
+                  : [
+                      if (s.notifyPush) 'Push',
+                      if (s.notifyEmail) 'Email',
+                      if (s.notifySms) 'SMS',
+                    ].join(' · '),
+            ),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => onAction('Notifications'),
           ),
@@ -1864,7 +2248,7 @@ class _PrefsSection extends StatelessWidget {
             leading: const Icon(Icons.language_rounded),
             title: const Text('Language',
                 style: TextStyle(fontWeight: FontWeight.w700)),
-            subtitle: const Text('English (India)'),
+            subtitle: Text(s.appLanguage),
             trailing: const Icon(Icons.chevron_right_rounded),
             onTap: () => onAction('Language'),
           ),

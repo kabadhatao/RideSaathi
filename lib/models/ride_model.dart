@@ -26,7 +26,7 @@ class RideModel {
   final String driverNote;
   final List<Review> reviews;
   final bool publishedByMe;
-  /// 'car' | 'bike' | 'ev'
+  /// 'car' | 'bike'
   final String vehicleType;
   final bool helmetProvided;
   /// Route match percentage (0–100)
@@ -93,8 +93,8 @@ class RideModel {
   });
 
   bool get isBike => vehicleType == 'bike';
-  bool get isEv => vehicleType == 'ev';
-  bool get isCar => vehicleType == 'car' || vehicleType == 'ev';
+  bool get isCar => vehicleType == 'car';
+  bool get isInstant => instantBook;
 
   /// Fare shown as ₹ (Points) — 1 point ≈ ₹1 mock.
   int get pricePoints => priceInr;
@@ -200,6 +200,8 @@ class BookedPass {
   final DateTime bookedAt;
   final BookingStatus status;
   final bool asPassenger;
+  /// e.g. "Cancelled by driver" — shown on passenger tab when applicable.
+  final String? cancellationReason;
 
   const BookedPass({
     required this.bookingId,
@@ -210,6 +212,7 @@ class BookedPass {
     required this.bookedAt,
     this.status = BookingStatus.confirmed,
     this.asPassenger = true,
+    this.cancellationReason,
   });
 
   /// 4-digit Ride Start OTP (same as pickup PIN).
@@ -218,6 +221,8 @@ class BookedPass {
   BookedPass copyWith({
     BookingStatus? status,
     RideModel? ride,
+    String? cancellationReason,
+    bool clearCancellationReason = false,
   }) {
     return BookedPass(
       bookingId: bookingId,
@@ -228,6 +233,9 @@ class BookedPass {
       bookedAt: bookedAt,
       status: status ?? this.status,
       asPassenger: asPassenger,
+      cancellationReason: clearCancellationReason
+          ? null
+          : (cancellationReason ?? this.cancellationReason),
     );
   }
 
@@ -250,6 +258,51 @@ class Review {
   });
 }
 
+/// Profile-owned rating entry (received or given), persisted locally.
+class ReviewModel {
+  final String id;
+  final String author;
+  final double rating;
+  final String comment;
+  final String whenLabel;
+  /// true = someone rated me; false = I rated someone.
+  final bool isReceived;
+  final DateTime createdAt;
+
+  const ReviewModel({
+    required this.id,
+    required this.author,
+    required this.rating,
+    required this.comment,
+    required this.whenLabel,
+    required this.isReceived,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'author': author,
+        'rating': rating,
+        'comment': comment,
+        'whenLabel': whenLabel,
+        'isReceived': isReceived,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory ReviewModel.fromJson(Map<String, dynamic> json) {
+    return ReviewModel(
+      id: (json['id'] as String?) ?? '',
+      author: (json['author'] as String?) ?? '',
+      rating: (json['rating'] as num?)?.toDouble() ?? 0,
+      comment: (json['comment'] as String?) ?? '',
+      whenLabel: (json['whenLabel'] as String?) ?? '',
+      isReceived: json['isReceived'] as bool? ?? true,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
+}
+
 class RideAlert {
   final String id;
   final String fromCity;
@@ -266,6 +319,27 @@ class RideAlert {
     required this.passengers,
     required this.createdAt,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fromCity': fromCity,
+        'toCity': toCity,
+        'date': date.toIso8601String(),
+        'passengers': passengers,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory RideAlert.fromJson(Map<String, dynamic> json) {
+    return RideAlert(
+      id: (json['id'] as String?) ?? '',
+      fromCity: (json['fromCity'] as String?) ?? '',
+      toCity: (json['toCity'] as String?) ?? '',
+      date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
+      passengers: (json['passengers'] as num?)?.toInt() ?? 1,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
 }
 
 class ChatMessage {
@@ -348,27 +422,94 @@ class WalletTxn {
     required this.at,
     required this.isCredit,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'amountInr': amountInr,
+        'at': at.toIso8601String(),
+        'isCredit': isCredit,
+      };
+
+  factory WalletTxn.fromJson(Map<String, dynamic> json) {
+    return WalletTxn(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      amountInr: (json['amountInr'] as num?)?.toInt() ?? 0,
+      at: DateTime.tryParse(json['at'] as String? ?? '') ?? DateTime.now(),
+      isCredit: json['isCredit'] as bool? ?? true,
+    );
+  }
 }
 
+/// Passenger broadcast asking drivers for a seat on a route.
 class RideRequest {
   final String id;
   final String fromCity;
   final String toCity;
-  final DateTime when;
+  final DateTime date;
+  /// flexible | morning | afternoon | evening
+  final String timeWindow;
   final int seats;
+  /// all | car | bike
+  final String vehiclePref;
+  final int? maxBudget;
   final String note;
+  /// active | cancelled
+  final String status;
   final DateTime createdAt;
 
   const RideRequest({
     required this.id,
     required this.fromCity,
     required this.toCity,
-    required this.when,
+    required this.date,
+    this.timeWindow = 'flexible',
     required this.seats,
-    required this.note,
+    this.vehiclePref = 'all',
+    this.maxBudget,
+    this.note = '',
+    this.status = 'active',
     required this.createdAt,
   });
+
+  /// Back-compat alias used by older call sites.
+  DateTime get when => date;
+
+  bool get isActive => status == 'active';
+
+  String get timeWindowLabel => switch (timeWindow) {
+        'morning' => 'Morning (6 AM–12 PM)',
+        'afternoon' => 'Afternoon (12–5 PM)',
+        'evening' => 'Evening (5–10 PM)',
+        _ => 'Flexible',
+      };
+
+  String get vehiclePrefLabel => switch (vehiclePref) {
+        'car' => 'Car',
+        'bike' => 'Bike',
+        _ => 'All',
+      };
+
+  RideRequest copyWith({String? status}) {
+    return RideRequest(
+      id: id,
+      fromCity: fromCity,
+      toCity: toCity,
+      date: date,
+      timeWindow: timeWindow,
+      seats: seats,
+      vehiclePref: vehiclePref,
+      maxBudget: maxBudget,
+      note: note,
+      status: status ?? this.status,
+      createdAt: createdAt,
+    );
+  }
 }
+
+/// Alias matching product naming.
+typedef RideRequestModel = RideRequest;
 
 class CommunityPool {
   final String id;
@@ -403,6 +544,26 @@ class CommuteBuddy {
     required this.rating,
     required this.routeLabel,
   });
+
+  Map<String, dynamic> toJson() => {
+        'driverId': driverId,
+        'name': name,
+        'initials': initials,
+        'company': company,
+        'rating': rating,
+        'routeLabel': routeLabel,
+      };
+
+  factory CommuteBuddy.fromJson(Map<String, dynamic> json) {
+    return CommuteBuddy(
+      driverId: (json['driverId'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      initials: (json['initials'] as String?) ?? '',
+      company: (json['company'] as String?) ?? '',
+      rating: (json['rating'] as num?)?.toDouble() ?? 0,
+      routeLabel: (json['routeLabel'] as String?) ?? '',
+    );
+  }
 }
 
 class GarageVehicle {
@@ -423,6 +584,38 @@ class GarageVehicle {
   });
 
   bool get isBike => type == 'bike';
+
+  /// Display name alias used in product copy.
+  String get name => model;
+
+  String get plateNumber => plate;
+
+  String get extraInfo => helmetProvided ? 'Extra Helmet' : '';
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'name': model,
+        'model': model,
+        'color': color,
+        'plateNumber': plate,
+        'plate': plate,
+        'extraInfo': extraInfo,
+        'helmetProvided': helmetProvided,
+      };
+
+  factory GarageVehicle.fromJson(Map<String, dynamic> json) {
+    final extra = (json['extraInfo'] as String?)?.toLowerCase() ?? '';
+    return GarageVehicle(
+      id: (json['id'] as String?) ?? '',
+      type: ((json['type'] as String?) ?? 'car').trim().toLowerCase(),
+      model: ((json['name'] ?? json['model'] ?? '') as String).trim(),
+      color: ((json['color'] as String?) ?? '').trim(),
+      plate: ((json['plateNumber'] ?? json['plate'] ?? '') as String).trim(),
+      helmetProvided: json['helmetProvided'] as bool? ??
+          extra.contains('helmet'),
+    );
+  }
 }
 
 class SosContact {
@@ -435,4 +628,87 @@ class SosContact {
     required this.name,
     required this.phone,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+      };
+
+  factory SosContact.fromJson(Map<String, dynamic> json) {
+    return SosContact(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      phone: (json['phone'] as String?) ?? '',
+    );
+  }
+}
+
+class PaymentMethod {
+  final String id;
+  final String type; // upi | card | netbanking
+  final String label;
+  final bool isDefault;
+
+  const PaymentMethod({
+    required this.id,
+    required this.type,
+    required this.label,
+    this.isDefault = false,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'type': type,
+        'label': label,
+        'isDefault': isDefault,
+      };
+
+  factory PaymentMethod.fromJson(Map<String, dynamic> json) {
+    return PaymentMethod(
+      id: (json['id'] as String?) ?? '',
+      type: (json['type'] as String?) ?? 'upi',
+      label: (json['label'] as String?) ?? '',
+      isDefault: json['isDefault'] as bool? ?? false,
+    );
+  }
+}
+
+class FuelVoucher {
+  final String id;
+  final String brand; // IOCL | HPCL
+  final String code;
+  final int pointsSpent;
+  final int valueInr;
+  final DateTime createdAt;
+
+  const FuelVoucher({
+    required this.id,
+    required this.brand,
+    required this.code,
+    required this.pointsSpent,
+    required this.valueInr,
+    required this.createdAt,
+  });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'brand': brand,
+        'code': code,
+        'pointsSpent': pointsSpent,
+        'valueInr': valueInr,
+        'createdAt': createdAt.toIso8601String(),
+      };
+
+  factory FuelVoucher.fromJson(Map<String, dynamic> json) {
+    return FuelVoucher(
+      id: (json['id'] as String?) ?? '',
+      brand: (json['brand'] as String?) ?? 'IOCL',
+      code: (json['code'] as String?) ?? '',
+      pointsSpent: (json['pointsSpent'] as num?)?.toInt() ?? 0,
+      valueInr: (json['valueInr'] as num?)?.toInt() ?? 0,
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+    );
+  }
 }

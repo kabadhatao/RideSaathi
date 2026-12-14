@@ -9,6 +9,7 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
 import '../widgets/flippable_pass_card.dart';
+import '../widgets/vehicle_type_badge.dart';
 
 class YourRidesScreen extends StatefulWidget {
   const YourRidesScreen({super.key});
@@ -53,7 +54,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
                         ),
                   ),
                   Text(
-                    'Passenger & driver · cancel anytime',
+                    'Passenger, driver & bike rider · cancel anytime',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: AppColors.muted,
                         ),
@@ -74,7 +75,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
                         ),
                     tabs: const [
                       Tab(text: 'As passenger'),
-                      Tab(text: 'As driver'),
+                      Tab(text: 'As driver / Rider'),
                     ],
                   ),
                 ],
@@ -108,8 +109,12 @@ class _PassengerRides extends StatelessWidget {
         .where((p) =>
             p.asPassenger && p.status == BookingStatus.cancelled)
         .toList();
+    final requests = state.activeRideRequests;
 
-    if (upcoming.isEmpty && past.isEmpty && cancelled.isEmpty) {
+    if (upcoming.isEmpty &&
+        past.isEmpty &&
+        cancelled.isEmpty &&
+        requests.isEmpty) {
       return const _EmptyState(
         title: 'No rides yet',
         subtitle: 'Book from Explore — your bookings & boarding passes land here.',
@@ -121,6 +126,12 @@ class _PassengerRides extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
       physics: const BouncingScrollPhysics(),
       children: [
+        if (requests.isNotEmpty) ...[
+          _SectionLabel('Your Ride Requests'),
+          const SizedBox(height: 10),
+          ...requests.map((r) => _RideRequestCard(request: r)),
+          const SizedBox(height: 8),
+        ],
         if (upcoming.isNotEmpty) ...[
           _SectionLabel('Upcoming'),
           const SizedBox(height: 10),
@@ -157,8 +168,120 @@ class _PassengerRides extends StatelessWidget {
   }
 }
 
-class _DriverRides extends StatelessWidget {
+class _RideRequestCard extends StatelessWidget {
+  const _RideRequestCard({required this.request});
+
+  final RideRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('EEE, d MMM');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  '${request.fromCity} → ${request.toCity}',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.lime.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: Border.all(
+                    color: AppColors.lime.withValues(alpha: 0.6),
+                  ),
+                ),
+                child: Text(
+                  'Active · Waiting for drivers',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.charcoal,
+                      ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${fmt.format(request.date)} · ${request.timeWindowLabel}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _Chip(text: '${request.seats} seat${request.seats == 1 ? '' : 's'}'),
+              _Chip(text: request.vehiclePrefLabel),
+              if (request.maxBudget != null)
+                _Chip(text: 'Max ₹${request.maxBudget}/seat'),
+              if (request.note.isNotEmpty) _Chip(text: request.note),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton(
+              onPressed: () {
+                context.read<AppState>().cancelRideRequest(request.id);
+                showAppSnack(context, 'Ride request cancelled');
+              },
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFFDC2626),
+                side: const BorderSide(color: Color(0xFFDC2626)),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                'Cancel Request',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: const Color(0xFFDC2626),
+                      fontWeight: FontWeight.w800,
+                    ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DriverRides extends StatefulWidget {
   const _DriverRides();
+
+  @override
+  State<_DriverRides> createState() => _DriverRidesState();
+}
+
+class _DriverRidesState extends State<_DriverRides> {
+  String _vehicleFilter = 'all'; // all | car | bike
 
   @override
   Widget build(BuildContext context) {
@@ -170,6 +293,15 @@ class _DriverRides extends StatelessWidget {
             p.status == BookingStatus.pending && myIds.contains(p.ride.id))
         .toList();
 
+    final filtered = published.where((ride) {
+      final t = ride.vehicleType.trim().toLowerCase();
+      return switch (_vehicleFilter) {
+        'car' => t == 'car',
+        'bike' => t == 'bike',
+        _ => true,
+      };
+    }).toList();
+
     if (published.isEmpty) {
       return const _EmptyState(
         title: 'No published rides',
@@ -177,6 +309,9 @@ class _DriverRides extends StatelessWidget {
         icon: Icons.add_road_rounded,
       );
     }
+
+    final showVehicleFilters = published.length > 1 ||
+        published.any((r) => r.isBike) && published.any((r) => r.isCar);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
@@ -189,9 +324,105 @@ class _DriverRides extends StatelessWidget {
           const SizedBox(height: 16),
         ],
         _SectionLabel('Published'),
+        if (showVehicleFilters) ...[
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              _DriverVehicleFilterChip(
+                label: 'All',
+                icon: Icons.apps_rounded,
+                selected: _vehicleFilter == 'all',
+                onTap: () => setState(() => _vehicleFilter = 'all'),
+              ),
+              _DriverVehicleFilterChip(
+                label: 'Car',
+                icon: Icons.directions_car_filled_rounded,
+                selected: _vehicleFilter == 'car',
+                onTap: () => setState(() => _vehicleFilter = 'car'),
+              ),
+              _DriverVehicleFilterChip(
+                label: 'Bike',
+                icon: Icons.two_wheeler_rounded,
+                selected: _vehicleFilter == 'bike',
+                onTap: () => setState(() => _vehicleFilter = 'bike'),
+              ),
+            ],
+          ),
+        ],
         const SizedBox(height: 10),
-        ...published.map((ride) => _PublishedRideCard(ride: ride)),
+        if (filtered.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 24),
+            child: Text(
+              _vehicleFilter == 'bike'
+                  ? 'No bike rides published yet.'
+                  : 'No car rides published yet.',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
+            ),
+          )
+        else
+          ...filtered.map((ride) => _PublishedRideCard(ride: ride)),
       ],
+    );
+  }
+}
+
+class _DriverVehicleFilterChip extends StatelessWidget {
+  const _DriverVehicleFilterChip({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.charcoal : AppColors.card,
+      borderRadius: BorderRadius.circular(AppRadii.pill),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(AppRadii.pill),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.pill),
+            border: Border.all(
+              color: selected
+                  ? AppColors.lime
+                  : AppColors.muted.withValues(alpha: 0.25),
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? AppColors.lime : AppColors.charcoal,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      color: selected ? AppColors.lime : AppColors.charcoal,
+                    ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -211,7 +442,8 @@ class _BookingActions extends StatelessWidget {
     final statusLabel = switch (pass.status) {
       BookingStatus.confirmed => 'Confirmed',
       BookingStatus.pending => 'Awaiting driver',
-      BookingStatus.cancelled => 'Cancelled',
+      BookingStatus.cancelled =>
+        pass.cancellationReason ?? 'Cancelled',
     };
 
     return Column(
@@ -632,6 +864,53 @@ class _PublishedRideCard extends StatelessWidget {
 
   final RideModel ride;
 
+  Future<void> _confirmCancel(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) {
+        return AlertDialog(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          title: const Text(
+            'Cancel this ride?',
+            style: TextStyle(fontWeight: FontWeight.w900),
+          ),
+          content: const Text(
+            'Passengers will no longer see this ride in search results.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: Text(
+                'Keep Ride',
+                style: TextStyle(
+                  color: AppColors.charcoal,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text(
+                'Yes, Cancel',
+                style: TextStyle(
+                  color: Color(0xFFDC2626),
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true || !context.mounted) return;
+    context.read<AppState>().cancelPublishedRide(ride.id);
+    if (!context.mounted) return;
+    showAppSnack(context, 'Ride cancelled');
+  }
+
   @override
   Widget build(BuildContext context) {
     final fmt = DateFormat('EEE, d MMM · h:mm a');
@@ -660,13 +939,48 @@ class _PublishedRideCard extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 10),
-          Wrap(
-            spacing: 8,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
-              _Chip(text: '₹${ride.priceInr}/seat'),
-              _Chip(text: '${ride.seatsAvailable}/${ride.seatsTotal} left'),
-              _Chip(
-                text: ride.instantBook ? 'Instant' : 'Manual approve',
+              Expanded(
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    VehicleTypeBadge(ride: ride),
+                    _Chip(text: '₹${ride.priceInr}/seat'),
+                    _Chip(
+                      text: '${ride.seatsAvailable}/${ride.seatsTotal} left',
+                    ),
+                    _Chip(
+                      text: ride.instantBook ? 'Instant' : 'Manual approve',
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton(
+                onPressed: () => _confirmCancel(context),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: const BorderSide(color: Color(0xFFDC2626)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                child: Text(
+                  'Cancel Ride',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: const Color(0xFFDC2626),
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
               ),
             ],
           ),
@@ -716,7 +1030,10 @@ class _SimpleRideTile extends StatelessWidget {
               ),
             ),
             Text(
-              pass.status.name,
+              pass.cancellationReason ??
+                  (pass.status == BookingStatus.cancelled
+                      ? 'Cancelled'
+                      : pass.status.name),
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w700,
                     color: AppColors.muted,

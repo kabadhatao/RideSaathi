@@ -6,7 +6,7 @@ import 'screens/shell_screen.dart';
 import 'state/app_state.dart';
 import 'theme/app_theme.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -16,16 +16,25 @@ void main() {
       systemNavigationBarIconBrightness: Brightness.dark,
     ),
   );
-  runApp(const VibeRideApp());
+
+  final appState = AppState();
+  await Future.wait([
+    appState.loadGarageVehicles(),
+    appState.loadProfileData(),
+  ]);
+
+  runApp(VibeRideApp(appState: appState));
 }
 
 class VibeRideApp extends StatelessWidget {
-  const VibeRideApp({super.key});
+  const VibeRideApp({super.key, required this.appState});
+
+  final AppState appState;
 
   @override
   Widget build(BuildContext context) {
-    return ChangeNotifierProvider(
-      create: (_) => AppState(),
+    return ChangeNotifierProvider<AppState>.value(
+      value: appState,
       child: Consumer<AppState>(
         builder: (context, state, _) {
           return MaterialApp(
@@ -43,7 +52,8 @@ class VibeRideApp extends StatelessWidget {
               ),
               scaffoldBackgroundColor: const Color(0xFF0B1220),
             ),
-            themeMode: state.darkMode ? ThemeMode.dark : ThemeMode.light,
+            themeMode:
+                state.darkMode ? ThemeMode.dark : ThemeMode.light,
             home: const ShellScreen(),
           );
         },

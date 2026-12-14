@@ -1,6 +1,11 @@
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/mock_rides.dart';
@@ -10,9 +15,51 @@ class AppState extends ChangeNotifier {
   AppState() {
     _rides = createMockRides();
     _seedInbox();
-    _seedWallet();
     _seedDemoBooking();
+    _loadProfileImage();
   }
+
+  static const _profileImageKey = 'profileImagePath';
+  static const _profileImagePathKey = 'profile_image_path';
+  static const _userNameKey = 'user_name';
+  static const _userBioKey = 'user_bio';
+  static const _verifiedGovtKey = 'verified_govt_id';
+  static const _verifiedEmailKey = 'verified_work_email';
+  static const _verifiedPhoneKey = 'verified_phone_selfie';
+  static const _verifiedRcKey = 'verified_rc';
+  static const _garageKey = 'my_garage_vehicles';
+  static const _profileDataKey = 'profile_social_data';
+  static const _vibePrefsKey = 'my_vibe_preferences';
+  static const _accountSettingsKey = 'account_settings_v1';
+
+  static const _defaultUserName = 'Rahul';
+  static const _defaultUserBio =
+      'Delhi NCR · weekend trips · playlist > silence';
+
+  static const Set<String> _defaultVibePreferences = {
+    'Music',
+    'Chattiness',
+    'No Smoking',
+    'AC On',
+  };
+
+  static List<GarageVehicle> get _defaultGarageVehicles => const [
+        GarageVehicle(
+          id: 'gv1',
+          type: 'car',
+          model: 'Swift Dzire',
+          color: 'Pearl White',
+          plate: 'DL 8C AA 2190',
+        ),
+        GarageVehicle(
+          id: 'gv2',
+          type: 'bike',
+          model: 'Royal Enfield Classic 350',
+          color: 'Desert Storm',
+          plate: 'DL 6S BK 2145',
+          helmetProvided: true,
+        ),
+      ];
 
   final _uuid = const Uuid();
   final _rng = Random();
@@ -24,30 +71,14 @@ class AppState extends ChangeNotifier {
   final List<WalletTxn> _walletTxns = [];
   final List<RideRequest> _rideRequests = [];
   final Set<String> _favoriteDriverIds = {};
-  final List<CommuteBuddy> _commuteBuddies = [
-    const CommuteBuddy(
-      driverId: 'ride_01',
-      name: 'Aarav Mehta',
-      initials: 'AM',
-      company: 'Infosys',
-      rating: 4.9,
-      routeLabel: 'Dwarka → Noida',
-    ),
-    const CommuteBuddy(
-      driverId: 'bike_01',
-      name: 'Vikram Yadav',
-      initials: 'VY',
-      company: 'Infosys',
-      rating: 4.86,
-      routeLabel: 'Hauz Khas → Cyber Hub',
-    ),
-  ];
+  final List<CommuteBuddy> _commuteBuddies = [];
+  final List<ReviewModel> _reviews = [];
 
   String? searchFrom;
   String? searchTo;
   DateTime? searchDate;
   int searchPassengers = 1;
-  /// 'all' | 'car' | 'bike' | 'ev'
+  /// 'all' | 'car' | 'bike' | 'instant'
   String vehicleFilter = 'all';
   /// 'commute' | 'onetime'
   String tripMode = 'commute';
@@ -58,45 +89,68 @@ class AppState extends ChangeNotifier {
   int shellIndex = 0;
 
   // Profile · About you
-  String profileName = 'Rahul';
-  String profileBio = 'Delhi NCR · weekend trips · playlist > silence';
+  String profileName = _defaultUserName;
+  String profileBio = _defaultUserBio;
   String profileCompany = 'Infosys';
-  int trustScore = 96;
-  String profileBadge = 'Verified Pro';
-  Set<String> travelPreferences = {
-    'Music',
-    'Chattiness',
-    'No Smoking',
-    'AC On',
-  };
+  /// Local file path for the circular profile avatar (persisted).
+  String? profileImagePath;
+  /// Cabin vibe chips — seeded once on first launch only.
+  Set<String> travelPreferences = {};
+
+  /// Alias for product naming.
+  Set<String> get selectedVibes => Set<String>.unmodifiable(travelPreferences);
+  String get userName => profileName;
+  String get userBio => profileBio;
   bool verifiedGovtId = false;
-  bool verifiedWorkEmail = true;
+  bool verifiedWorkEmail = false;
   bool verifiedPhoneSelfie = false;
   bool verifiedRc = false;
-  int reviewsReceived = 12;
-  int reviewsGiven = 8;
-  final List<String> joinedCommunities = [
-    'Cyber Hub',
-    'DU North Campus',
-    'Infosys Noida',
-  ];
-  final List<GarageVehicle> _garage = [
-    const GarageVehicle(
-      id: 'gv1',
-      type: 'car',
-      model: 'Swift Dzire',
-      color: 'Pearl White',
-      plate: 'DL 8C AA 2190',
-    ),
-    const GarageVehicle(
-      id: 'gv2',
-      type: 'bike',
-      model: 'Royal Enfield Classic 350',
-      color: 'Desert Storm',
-      plate: 'DL 6S BK 2145',
-      helmetProvided: true,
-    ),
-  ];
+
+  bool get isGovtIdVerified => verifiedGovtId;
+  bool get isEmailVerified => verifiedWorkEmail;
+  bool get isPhoneSelfieVerified => verifiedPhoneSelfie;
+  bool get isRcVerified => verifiedRc;
+
+  /// Dynamic trust score from real profile milestones (0–100).
+  int get trustScore {
+    var score = 0;
+    if (profileImagePath != null && profileImagePath!.trim().isNotEmpty) {
+      score += 15;
+    }
+    if (userBio.trim().isNotEmpty) score += 10;
+    if (verifiedGovtId) score += 25;
+    if (verifiedWorkEmail) score += 20;
+    if (verifiedPhoneSelfie) score += 20;
+    if (verifiedRc) score += 10;
+    // Optional bonus: +2 per completed passenger ride (capped by clamp).
+    score += passengerPast.length * 2;
+    return score.clamp(0, 100);
+  }
+
+  /// Tier pill under the bio.
+  String get profileBadge {
+    final s = trustScore;
+    if (s >= 70) return 'Trusted Saathi';
+    if (s >= 30) return 'Verified Member';
+    return 'Newcomer';
+  }
+
+  /// Masked / non-PII refs only — never store raw Aadhaar.
+  String? verifiedWorkEmailAddress;
+  String? verifiedPhoneMasked;
+  String? govtIdMaskedRef;
+  String? govtIdKind; // 'aadhaar' | 'dl'
+  String? rcPlateMasked;
+  int ratingsReceivedCount = 0;
+  int ratingsGivenCount = 0;
+  final List<String> _joinedCommunities = [];
+  final List<GarageVehicle> _garage = [];
+
+  int get reviewsReceived => ratingsReceivedCount;
+  int get reviewsGiven => ratingsGivenCount;
+  List<String> get joinedCommunities =>
+      List.unmodifiable(_joinedCommunities);
+  List<ReviewModel> get reviews => List.unmodifiable(_reviews);
 
   // Commute shortcuts
   String homeLabel = 'Home · Dwarka Sec 21';
@@ -105,9 +159,9 @@ class AppState extends ChangeNotifier {
   String officeCity = 'Noida';
 
   // Profile · Vehicle (legacy single + garage)
-  String? vehicleModel = 'Swift Dzire';
-  String? vehicleColor = 'Pearl White';
-  String? vehiclePlate = 'DL 8C AA 2190';
+  String? vehicleModel;
+  String? vehicleColor;
+  String? vehiclePlate;
 
   // Account · safety & prefs
   bool maskedCalling = true;
@@ -115,14 +169,17 @@ class AppState extends ChangeNotifier {
   bool autoShareLiveTrip = true;
   bool darkMode = false;
   String referralCode = 'SAATHI100';
-  final List<SosContact> _sosContacts = [
-    const SosContact(id: 's1', name: 'Mom', phone: '+91 98XXXX2101'),
-    const SosContact(id: 's2', name: 'Bestie Priya', phone: '+91 98XXXX8842'),
-  ];
+  String appLanguage = 'English (India)';
+  bool notifyPush = true;
+  bool notifyEmail = true;
+  bool notifySms = false;
+  final List<SosContact> _sosContacts = [];
+  final List<PaymentMethod> _paymentMethods = [];
+  final List<FuelVoucher> _fuelVouchers = [];
 
   // Wallet
-  int walletBalanceInr = 1250;
-  int get walletPoints => walletBalanceInr;
+  int walletBalanceInr = 500;
+  int walletPoints = 500;
 
   // Eco (seed + live bookings)
   int ecoTotalRides = 18;
@@ -170,9 +227,19 @@ class AppState extends ChangeNotifier {
           (vehiclePlate?.isNotEmpty ?? false));
 
   List<GarageVehicle> get garage => List.unmodifiable(_garage);
+
+  /// Alias for Publish / Profile consumers.
+  List<GarageVehicle> get garageVehicles => garage;
+
   List<SosContact> get sosContacts => List.unmodifiable(_sosContacts);
   List<WalletTxn> get walletTxns => List.unmodifiable(_walletTxns);
+  List<PaymentMethod> get paymentMethods =>
+      List.unmodifiable(_paymentMethods);
+  List<FuelVoucher> get fuelVouchers => List.unmodifiable(_fuelVouchers);
   List<RideRequest> get rideRequests => List.unmodifiable(_rideRequests);
+
+  String get inviteShareMessage =>
+      'Join me on RideSaathi for zero-commission car & bike pooling! Use code $referralCode for ₹100 wallet credit.';
   List<CommuteBuddy> get commuteBuddies => List.unmodifiable(_commuteBuddies);
   Set<String> get favoriteDriverIds => Set.unmodifiable(_favoriteDriverIds);
 
@@ -187,14 +254,138 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void updateProfile({String? name, String? bio}) {
-    if (name != null) profileName = name.trim().isEmpty ? profileName : name.trim();
-    if (bio != null) profileBio = bio.trim();
+  Future<void> _loadProfileImage() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final path = prefs.getString(_profileImagePathKey) ??
+          prefs.getString(_profileImageKey);
+      if (path == null || path.isEmpty) return;
+      if (!File(path).existsSync()) {
+        await prefs.remove(_profileImageKey);
+        await prefs.remove(_profileImagePathKey);
+        return;
+      }
+      profileImagePath = path;
+      notifyListeners();
+    } catch (_) {
+      // Ignore persistence errors on first launch / web.
+    }
+  }
+
+  /// Saves a picked image into app documents and persists the path.
+  Future<bool> setProfileImageFromPath(String sourcePath) async {
+    try {
+      final src = File(sourcePath);
+      if (!await src.exists()) return false;
+      final docs = await getApplicationDocumentsDirectory();
+      final ext = p.extension(sourcePath).isEmpty
+          ? '.jpg'
+          : p.extension(sourcePath);
+      final dest = File(p.join(docs.path, 'profile_avatar$ext'));
+      await src.copy(dest.path);
+      profileImagePath = dest.path;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_profileImageKey, dest.path);
+      await prefs.setString(_profileImagePathKey, dest.path);
+      notifyListeners();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> clearProfileImage() async {
+    profileImagePath = null;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_profileImageKey);
+      await prefs.remove(_profileImagePathKey);
+    } catch (_) {}
     notifyListeners();
+  }
+
+  void updateProfile({String? name, String? bio}) {
+    if (name != null) {
+      final trimmed = name.trim();
+      profileName = trimmed.isEmpty ? profileName : trimmed;
+    }
+    if (bio != null) profileBio = bio.trim();
+    _saveIdentity();
+    notifyListeners();
+  }
+
+  Future<void> _saveIdentity() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_userNameKey, profileName);
+      await prefs.setString(_userBioKey, profileBio);
+    } catch (_) {}
+  }
+
+  Future<void> _saveVerificationFlags() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_verifiedGovtKey, verifiedGovtId);
+      await prefs.setBool(_verifiedEmailKey, verifiedWorkEmail);
+      await prefs.setBool(_verifiedPhoneKey, verifiedPhoneSelfie);
+      await prefs.setBool(_verifiedRcKey, verifiedRc);
+      if (verifiedWorkEmailAddress != null) {
+        await prefs.setString(
+          'verified_work_email_address',
+          verifiedWorkEmailAddress!,
+        );
+      }
+      if (verifiedPhoneMasked != null) {
+        await prefs.setString('verified_phone_masked', verifiedPhoneMasked!);
+      }
+      if (govtIdMaskedRef != null) {
+        await prefs.setString('govt_id_masked_ref', govtIdMaskedRef!);
+      }
+      if (govtIdKind != null) {
+        await prefs.setString('govt_id_kind', govtIdKind!);
+      }
+      if (rcPlateMasked != null) {
+        await prefs.setString('rc_plate_masked', rcPlateMasked!);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _loadIdentityAndVerification(SharedPreferences prefs) async {
+    final name = prefs.getString(_userNameKey);
+    if (name != null && name.trim().isNotEmpty) {
+      profileName = name.trim();
+    } else if (prefs.getString(_userNameKey) == null) {
+      // First launch — persist defaults once so edits are tracked after.
+      await prefs.setString(_userNameKey, profileName);
+    }
+
+    if (prefs.containsKey(_userBioKey)) {
+      profileBio = prefs.getString(_userBioKey) ?? '';
+    } else {
+      await prefs.setString(_userBioKey, profileBio);
+    }
+
+    final img = prefs.getString(_profileImagePathKey) ??
+        prefs.getString(_profileImageKey);
+    if (img != null && img.isNotEmpty && File(img).existsSync()) {
+      profileImagePath = img;
+    }
+
+    verifiedGovtId = prefs.getBool(_verifiedGovtKey) ?? false;
+    verifiedWorkEmail = prefs.getBool(_verifiedEmailKey) ?? false;
+    verifiedPhoneSelfie = prefs.getBool(_verifiedPhoneKey) ?? false;
+    verifiedRc = prefs.getBool(_verifiedRcKey) ?? false;
+    verifiedWorkEmailAddress =
+        prefs.getString('verified_work_email_address');
+    verifiedPhoneMasked = prefs.getString('verified_phone_masked');
+    govtIdMaskedRef = prefs.getString('govt_id_masked_ref');
+    govtIdKind = prefs.getString('govt_id_kind');
+    rcPlateMasked = prefs.getString('rc_plate_masked');
   }
 
   void setTravelPreferences(Set<String> prefs) {
     travelPreferences = Set<String>.from(prefs);
+    _saveVibePreferences();
     notifyListeners();
   }
 
@@ -204,7 +395,93 @@ class AppState extends ChangeNotifier {
     } else {
       travelPreferences.add(pref);
     }
+    _saveVibePreferences();
     notifyListeners();
+  }
+
+  Future<void> _saveVibePreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(
+        _vibePrefsKey,
+        travelPreferences.toList(growable: false),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _loadVibePreferences(SharedPreferences prefs) async {
+    final saved = prefs.getStringList(_vibePrefsKey);
+    if (saved == null) {
+      // First launch only — seed defaults and persist immediately.
+      travelPreferences = Set<String>.from(_defaultVibePreferences);
+      await prefs.setStringList(
+        _vibePrefsKey,
+        travelPreferences.toList(growable: false),
+      );
+      return;
+    }
+    // Empty list [] is intentional — user cleared all vibes.
+    travelPreferences = saved.map((e) => e.trim()).where((e) => e.isNotEmpty).toSet();
+  }
+
+  Future<void> loadGarageVehicles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_garageKey);
+      if (raw == null) {
+        // First launch only — seed defaults, then persist so empty stays empty later.
+        _garage
+          ..clear()
+          ..addAll(_defaultGarageVehicles);
+        await _saveGarageVehicles();
+      } else {
+        final decoded = jsonDecode(raw);
+        final list = decoded is List ? decoded : const <dynamic>[];
+        _garage
+          ..clear()
+          ..addAll(
+            list
+                .whereType<Map>()
+                .map((e) => GarageVehicle.fromJson(
+                      Map<String, dynamic>.from(e),
+                    ))
+                .where((v) => v.id.isNotEmpty && v.model.isNotEmpty),
+          );
+      }
+      _syncLegacyVehicleFromGarage();
+      notifyListeners();
+    } catch (_) {
+      // Keep whatever is in memory; avoid crashing on corrupt prefs.
+      if (_garage.isEmpty) {
+        _garage.addAll(_defaultGarageVehicles);
+        _syncLegacyVehicleFromGarage();
+        notifyListeners();
+      }
+    }
+  }
+
+  Future<void> _saveGarageVehicles() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload =
+          jsonEncode(_garage.map((v) => v.toJson()).toList(growable: false));
+      await prefs.setString(_garageKey, payload);
+    } catch (_) {
+      // Persistence failures should not block UI mutations.
+    }
+  }
+
+  void _syncLegacyVehicleFromGarage() {
+    if (_garage.isEmpty) {
+      vehicleModel = null;
+      vehicleColor = null;
+      vehiclePlate = null;
+      return;
+    }
+    final last = _garage.last;
+    vehicleModel = last.model;
+    vehicleColor = last.color;
+    vehiclePlate = last.plate;
   }
 
   void setVehicle({
@@ -227,6 +504,7 @@ class AppState extends ChangeNotifier {
         helmetProvided: helmetProvided,
       ),
     );
+    _saveGarageVehicles();
     notifyListeners();
   }
 
@@ -235,21 +513,14 @@ class AppState extends ChangeNotifier {
     vehicleModel = vehicle.model;
     vehicleColor = vehicle.color;
     vehiclePlate = vehicle.plate;
+    _saveGarageVehicles();
     notifyListeners();
   }
 
   void removeGarageVehicle(String id) {
     _garage.removeWhere((v) => v.id == id);
-    if (_garage.isEmpty) {
-      vehicleModel = null;
-      vehicleColor = null;
-      vehiclePlate = null;
-    } else {
-      final last = _garage.last;
-      vehicleModel = last.model;
-      vehicleColor = last.color;
-      vehiclePlate = last.plate;
-    }
+    _syncLegacyVehicleFromGarage();
+    _saveGarageVehicles();
     notifyListeners();
   }
 
@@ -258,6 +529,7 @@ class AppState extends ChangeNotifier {
     vehicleModel = null;
     vehicleColor = null;
     vehiclePlate = null;
+    _saveGarageVehicles();
     notifyListeners();
   }
 
@@ -271,46 +543,190 @@ class AppState extends ChangeNotifier {
     if (workEmail != null) verifiedWorkEmail = workEmail;
     if (phoneSelfie != null) verifiedPhoneSelfie = phoneSelfie;
     if (rc != null) verifiedRc = rc;
-    trustScore = (70 + verificationCount * 7).clamp(70, 99);
-    if (verificationCount >= 3) profileBadge = 'Ambassador';
+    _saveVerificationFlags();
+    notifyListeners();
+  }
+
+  void completeWorkEmailVerification(String email) {
+    verifiedWorkEmail = true;
+    verifiedWorkEmailAddress = email.trim().toLowerCase();
+    _saveVerificationFlags();
+    notifyListeners();
+  }
+
+  void completePhoneSelfieVerification({required String phoneMasked}) {
+    verifiedPhoneSelfie = true;
+    verifiedPhoneMasked = phoneMasked;
+    _saveVerificationFlags();
+    notifyListeners();
+  }
+
+  void completeGovtIdVerification({
+    required String maskedRef,
+    required String idKind,
+  }) {
+    verifiedGovtId = true;
+    govtIdMaskedRef = maskedRef;
+    govtIdKind = idKind;
+    _saveVerificationFlags();
+    notifyListeners();
+  }
+
+  void completeRcVerification({required String plateMasked}) {
+    verifiedRc = true;
+    rcPlateMasked = plateMasked;
+    _saveVerificationFlags();
     notifyListeners();
   }
 
   void setMaskedCalling(bool v) {
     maskedCalling = v;
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void setWomenOnlyDefault(bool v) {
     womenOnlyDefault = v;
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void setAutoShareLiveTrip(bool v) {
     autoShareLiveTrip = v;
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void setDarkMode(bool v) {
     darkMode = v;
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  void setAppLanguage(String language) {
+    if (language.trim().isEmpty) return;
+    appLanguage = language.trim();
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  void setNotificationPrefs({bool? push, bool? email, bool? sms}) {
+    if (push != null) notifyPush = push;
+    if (email != null) notifyEmail = email;
+    if (sms != null) notifySms = sms;
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  void setSavedRoutes({
+    String? homeLabel,
+    String? homeCity,
+    String? officeLabel,
+    String? officeCity,
+  }) {
+    if (homeLabel != null && homeLabel.trim().isNotEmpty) {
+      this.homeLabel = homeLabel.trim();
+    }
+    if (homeCity != null && homeCity.trim().isNotEmpty) {
+      this.homeCity = homeCity.trim();
+    }
+    if (officeLabel != null && officeLabel.trim().isNotEmpty) {
+      this.officeLabel = officeLabel.trim();
+    }
+    if (officeCity != null && officeCity.trim().isNotEmpty) {
+      this.officeCity = officeCity.trim();
+    }
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void addSosContact(String name, String phone) {
-    if (name.trim().isEmpty || phone.trim().isEmpty) return;
+    final n = name.trim();
+    final p = phone.trim().replaceAll(RegExp(r'\D'), '');
+    if (n.isEmpty || p.length < 10) return;
+    final digits = p.length > 10 ? p.substring(p.length - 10) : p;
     _sosContacts.add(
       SosContact(
         id: _uuid.v4().substring(0, 6),
-        name: name.trim(),
-        phone: phone.trim(),
+        name: n,
+        phone: '+91 $digits',
       ),
     );
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void removeSosContact(String id) {
     _sosContacts.removeWhere((c) => c.id == id);
+    _saveAccountSettings();
     notifyListeners();
+  }
+
+  void addPaymentMethod(String upiId) {
+    final label = upiId.trim();
+    if (label.isEmpty || !label.contains('@')) return;
+    if (_paymentMethods.any((m) => m.label.toLowerCase() == label.toLowerCase())) {
+      return;
+    }
+    _paymentMethods.insert(
+      0,
+      PaymentMethod(
+        id: 'pay_${_uuid.v4().substring(0, 6)}',
+        type: 'upi',
+        label: label,
+        isDefault: _paymentMethods.isEmpty,
+      ),
+    );
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  void removePaymentMethod(String id) {
+    _paymentMethods.removeWhere((m) => m.id == id);
+    if (_paymentMethods.isNotEmpty &&
+        !_paymentMethods.any((m) => m.isDefault)) {
+      final first = _paymentMethods.first;
+      _paymentMethods[0] = PaymentMethod(
+        id: first.id,
+        type: first.type,
+        label: first.label,
+        isDefault: true,
+      );
+    }
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  bool redeemFuelVoucher({required String brand, int points = 500}) {
+    if (points <= 0 || walletPoints < points) return false;
+    final value = (points / 2).round(); // 500 pts → ₹250
+    walletPoints -= points;
+    final code =
+        '${brand.toUpperCase()}-${_uuid.v4().substring(0, 8).toUpperCase()}';
+    _fuelVouchers.insert(
+      0,
+      FuelVoucher(
+        id: 'fv_${_uuid.v4().substring(0, 6)}',
+        brand: brand.toUpperCase(),
+        code: code,
+        pointsSpent: points,
+        valueInr: value,
+        createdAt: DateTime.now(),
+      ),
+    );
+    _walletTxns.insert(
+      0,
+      WalletTxn(
+        id: _uuid.v4().substring(0, 8),
+        title: '$brand fuel voucher · $code',
+        amountInr: value,
+        at: DateTime.now(),
+        isCredit: false,
+      ),
+    );
+    _saveAccountSettings();
+    notifyListeners();
+    return true;
   }
 
   List<RideModel> get rides => List.unmodifiable(_rides);
@@ -380,7 +796,7 @@ class AppState extends ChangeNotifier {
     if (filter != 'all' &&
         filter != 'car' &&
         filter != 'bike' &&
-        filter != 'ev') {
+        filter != 'instant') {
       return;
     }
     if (vehicleFilter == filter) return;
@@ -434,28 +850,221 @@ class AppState extends ChangeNotifier {
         );
       }
     }
+    _saveProfileData();
     notifyListeners();
   }
 
+  void removeCommuteBuddy(String driverId) {
+    CommuteBuddy? buddy;
+    for (final b in _commuteBuddies) {
+      if (b.driverId == driverId) {
+        buddy = b;
+        break;
+      }
+    }
+    _commuteBuddies.removeWhere((b) => b.driverId == driverId);
+    if (buddy != null) {
+      _favoriteDriverIds.remove(buddy.name);
+    }
+    _saveProfileData();
+    notifyListeners();
+  }
+
+  void joinCommunity(String name) {
+    final label = name.trim();
+    if (label.isEmpty) return;
+    if (_joinedCommunities.any((c) => c.toLowerCase() == label.toLowerCase())) {
+      return;
+    }
+    _joinedCommunities.add(label);
+    _saveProfileData();
+    notifyListeners();
+  }
+
+  void leaveCommunity(String name) {
+    _joinedCommunities.removeWhere(
+      (c) => c.toLowerCase() == name.trim().toLowerCase(),
+    );
+    _saveProfileData();
+    notifyListeners();
+  }
+
+  void addReview({
+    required String author,
+    required double rating,
+    required String comment,
+    required bool isReceived,
+    String? whenLabel,
+  }) {
+    final now = DateTime.now();
+    _reviews.insert(
+      0,
+      ReviewModel(
+        id: 'rev_${_uuid.v4().substring(0, 8)}',
+        author: author.trim().isEmpty ? 'Anonymous' : author.trim(),
+        rating: rating.clamp(1, 5),
+        comment: comment.trim(),
+        whenLabel: whenLabel ?? 'Just now',
+        isReceived: isReceived,
+        createdAt: now,
+      ),
+    );
+    if (isReceived) {
+      ratingsReceivedCount = _reviews.where((r) => r.isReceived).length;
+    } else {
+      ratingsGivenCount = _reviews.where((r) => !r.isReceived).length;
+    }
+    _saveProfileData();
+    notifyListeners();
+  }
+
+  Future<void> loadProfileData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await _loadIdentityAndVerification(prefs);
+      await _loadVibePreferences(prefs);
+      await loadAccountSettings();
+
+      final raw = prefs.getString(_profileDataKey);
+      if (raw == null || raw.isEmpty) {
+        // Fresh install — identity/vibes handled; keep empty social lists.
+        notifyListeners();
+        return;
+      }
+      final map = jsonDecode(raw);
+      if (map is! Map) {
+        notifyListeners();
+        return;
+      }
+
+      final buddiesRaw = map['commuteBuddies'];
+      _commuteBuddies
+        ..clear()
+        ..addAll(
+          (buddiesRaw is List ? buddiesRaw : const [])
+              .whereType<Map>()
+              .map((e) => CommuteBuddy.fromJson(Map<String, dynamic>.from(e)))
+              .where((b) => b.name.isNotEmpty),
+        );
+
+      final communitiesRaw = map['joinedCommunities'];
+      _joinedCommunities
+        ..clear()
+        ..addAll(
+          (communitiesRaw is List ? communitiesRaw : const [])
+              .map((e) => '$e'.trim())
+              .where((e) => e.isNotEmpty),
+        );
+
+      final reviewsRaw = map['reviews'];
+      _reviews
+        ..clear()
+        ..addAll(
+          (reviewsRaw is List ? reviewsRaw : const [])
+              .whereType<Map>()
+              .map((e) => ReviewModel.fromJson(Map<String, dynamic>.from(e)))
+              .where((r) => r.id.isNotEmpty),
+        );
+
+      ratingsReceivedCount =
+          (map['ratingsReceivedCount'] as num?)?.toInt() ??
+              _reviews.where((r) => r.isReceived).length;
+      ratingsGivenCount = (map['ratingsGivenCount'] as num?)?.toInt() ??
+          _reviews.where((r) => !r.isReceived).length;
+
+      final favs = map['favoriteDriverIds'];
+      _favoriteDriverIds
+        ..clear()
+        ..addAll(
+          (favs is List ? favs : const [])
+              .map((e) => '$e')
+              .where((e) => e.isNotEmpty),
+        );
+
+      notifyListeners();
+    } catch (_) {
+      // Keep empty defaults on corrupt prefs.
+    }
+  }
+
+  Future<void> _saveProfileData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final payload = jsonEncode({
+        'commuteBuddies':
+            _commuteBuddies.map((b) => b.toJson()).toList(growable: false),
+        'joinedCommunities': List<String>.from(_joinedCommunities),
+        'ratingsReceivedCount': ratingsReceivedCount,
+        'ratingsGivenCount': ratingsGivenCount,
+        'reviews': _reviews.map((r) => r.toJson()).toList(growable: false),
+        'favoriteDriverIds': _favoriteDriverIds.toList(growable: false),
+      });
+      await prefs.setString(_profileDataKey, payload);
+    } catch (_) {}
+  }
+
+  List<RideRequest> get activeRideRequests =>
+      _rideRequests.where((r) => r.isActive).toList(growable: false);
+
+  void addRideRequest({
+    required String fromCity,
+    required String toCity,
+    required DateTime date,
+    required int seats,
+    String timeWindow = 'flexible',
+    String vehiclePref = 'all',
+    int? maxBudget,
+    String note = '',
+  }) {
+    final from = fromCity.trim();
+    final to = toCity.trim();
+    if (from.isEmpty || to.isEmpty) return;
+    _rideRequests.insert(
+      0,
+      RideRequest(
+        id: 'req_${_uuid.v4().substring(0, 8)}',
+        fromCity: from,
+        toCity: to,
+        date: DateTime(date.year, date.month, date.day),
+        timeWindow: timeWindow,
+        seats: seats.clamp(1, 6),
+        vehiclePref: vehiclePref,
+        maxBudget: maxBudget,
+        note: note.trim(),
+        status: 'active',
+        createdAt: DateTime.now(),
+      ),
+    );
+    notifyListeners();
+  }
+
+  /// Legacy wrapper — prefer [addRideRequest].
   void postRideRequest({
     required String fromCity,
     required String toCity,
     required DateTime when,
     required int seats,
     String note = '',
+    String timeWindow = 'flexible',
+    String vehiclePref = 'all',
+    int? maxBudget,
   }) {
-    _rideRequests.insert(
-      0,
-      RideRequest(
-        id: _uuid.v4().substring(0, 8),
-        fromCity: fromCity,
-        toCity: toCity,
-        when: when,
-        seats: seats,
-        note: note,
-        createdAt: DateTime.now(),
-      ),
+    addRideRequest(
+      fromCity: fromCity,
+      toCity: toCity,
+      date: when,
+      seats: seats,
+      note: note,
+      timeWindow: timeWindow,
+      vehiclePref: vehiclePref,
+      maxBudget: maxBudget,
     );
+  }
+
+  void cancelRideRequest(String id) {
+    final i = _rideRequests.indexWhere((r) => r.id == id);
+    if (i < 0) return;
+    _rideRequests[i] = _rideRequests[i].copyWith(status: 'cancelled');
     notifyListeners();
   }
 
@@ -533,6 +1142,7 @@ class AppState extends ChangeNotifier {
   void addWalletMoney(int amountInr, {String via = 'UPI'}) {
     if (amountInr <= 0) return;
     walletBalanceInr += amountInr;
+    walletPoints += amountInr; // 1:1 points credit on top-ups
     _walletTxns.insert(
       0,
       WalletTxn(
@@ -543,6 +1153,7 @@ class AppState extends ChangeNotifier {
         isCredit: true,
       ),
     );
+    _saveAccountSettings();
     notifyListeners();
   }
 
@@ -570,6 +1181,17 @@ class AppState extends ChangeNotifier {
     return thread;
   }
 
+  static String _normCity(String? value) => (value ?? '').trim().toLowerCase();
+
+  static bool _sameCalendarDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  static bool _cityMatches(String rideCity, String? query) {
+    final q = _normCity(query);
+    if (q.isEmpty) return true;
+    return _normCity(rideCity).contains(q);
+  }
+
   List<RideModel> searchRides({
     String? from,
     String? to,
@@ -588,13 +1210,16 @@ class AppState extends ChangeNotifier {
     final typeFilter = vehicleType ?? vehicleFilter;
     final modeFilter = mode ?? tripMode;
     final pool = community ?? communityFilter;
+    final fromQ = _normCity(from);
+    final toQ = _normCity(to);
+    // Explicit city search should not be blocked by Explore commute/onetime toggle.
+    final hasRouteQuery = fromQ.isNotEmpty || toQ.isNotEmpty;
+
     var results = _rides.where((ride) {
-      final fromOk = from == null ||
-          from.isEmpty ||
-          ride.fromCity.toLowerCase().contains(from.toLowerCase());
-      final toOk = to == null ||
-          to.isEmpty ||
-          ride.toCity.toLowerCase().contains(to.toLowerCase());
+      final isMine = ride.publishedByMe;
+      final fromOk = _cityMatches(ride.fromCity, from);
+      final toOk = _cityMatches(ride.toCity, to);
+      // Chips default OFF — only apply when user toggles them on.
       final verifiedOk = !verifiedOnly || ride.isVerified;
       final womenOk = !womenOnly || ride.womenOnly;
       final instantOk = !instantBook || ride.instantBook;
@@ -603,20 +1228,29 @@ class AppState extends ChangeNotifier {
               (ride.companyName?.toLowerCase() ==
                   profileCompany.toLowerCase()));
       final seatsOk = ride.seatsAvailable >= passengers;
-      final typeOk = typeFilter == 'all' || ride.vehicleType == typeFilter;
-      final modeOk = ride.tripMode == modeFilter ||
+      // Strict vehicle filter: All | Car | Bike | Instant
+      final rideType = ride.vehicleType.trim().toLowerCase();
+      final filter = typeFilter.trim().toLowerCase();
+      final typeOk = switch (filter) {
+        'all' => rideType == 'car' || rideType == 'bike',
+        'car' => rideType == 'car',
+        'bike' => rideType == 'bike',
+        'instant' => ride.instantBook,
+        _ => true,
+      };
+      final modeOk = isMine ||
+          hasRouteQuery ||
+          ride.tripMode == modeFilter ||
           (modeFilter == 'commute' && ride.distanceKm <= 80) ||
           (modeFilter == 'onetime' && ride.distanceKm > 80);
-      final communityOk = pool == null ||
+      final communityOk = isMine ||
+          pool == null ||
           pool.isEmpty ||
           ride.communityPool == pool ||
           (pool == 'pink' && ride.womenOnly) ||
           (pool == 'it_park' && ride.corporateVerified);
-      final dateOk = date == null ||
-          (ride.departureTime.year == date.year &&
-              ride.departureTime.month == date.month &&
-              ride.departureTime.day == date.day) ||
-          ride.departureTime.isAfter(date.subtract(const Duration(hours: 12)));
+      // Compare calendar day only (ignore time-of-day / formatting).
+      final dateOk = date == null || _sameCalendarDay(ride.departureTime, date);
       return fromOk &&
           toOk &&
           verifiedOk &&
@@ -750,6 +1384,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Driver cancels a published ride: remove from searchable list + driver tab,
+  /// and mark related passenger bookings as cancelled by driver.
+  void cancelPublishedRide(String rideId) {
+    final ri = _rides.indexWhere((r) => r.id == rideId);
+    if (ri == -1) return;
+    final ride = _rides[ri];
+    if (!ride.publishedByMe) return;
+
+    _rides.removeAt(ri);
+
+    for (var i = 0; i < _passes.length; i++) {
+      final pass = _passes[i];
+      if (pass.ride.id != rideId) continue;
+      if (pass.status == BookingStatus.cancelled) continue;
+      _passes[i] = pass.copyWith(
+        status: BookingStatus.cancelled,
+        cancellationReason: 'Cancelled by driver',
+        ride: ride,
+      );
+    }
+
+    notifyListeners();
+  }
+
   void approveBooking(String bookingId) {
     final i = _passes.indexWhere((p) => p.bookingId == bookingId);
     if (i == -1) return;
@@ -794,23 +1452,30 @@ class AppState extends ChangeNotifier {
     bool acOn = true,
     String luggageSize = 'M',
   }) {
-    final isBike = vehicleType == 'bike';
-    final seats = isBike ? 1 : seatsTotal;
-    final dist = distanceKm ?? (priceInr * (isBike ? 0.35 : 0.55)).roundToDouble();
-    final mode = dist <= 80 ? 'commute' : 'onetime';
+    final normalizedType =
+        vehicleType.trim().toLowerCase() == 'bike' ? 'bike' : 'car';
+    final isBike = normalizedType == 'bike';
+    final seats = isBike ? 1 : seatsTotal.clamp(1, 6);
+    final dist =
+        distanceKm ?? (priceInr * (isBike ? 0.35 : 0.55)).roundToDouble();
+    // Prefer Explore trip-mode when publishing so the ride stays findable
+    // under the active Daily Commute / One-Time toggle; fall back to distance.
+    final mode = tripMode == 'commute' || tripMode == 'onetime'
+        ? tripMode
+        : (dist <= 80 ? 'commute' : 'onetime');
     final ride = RideModel(
       id: 'ride_${_uuid.v4().substring(0, 6)}',
       driverName: 'You',
       driverInitials: 'YO',
       rating: 5.0,
       tripsCompleted: 1,
-      carModel: carModel,
-      carColor: carColor,
+      carModel: carModel.trim().isEmpty ? (isBike ? 'Bike' : 'Car') : carModel.trim(),
+      carColor: carColor.trim().isEmpty ? '—' : carColor.trim(),
       plateNumber: 'NEW · PENDING',
-      fromCity: fromCity,
-      toCity: toCity,
-      fromPoint: fromPoint,
-      toPoint: toPoint,
+      fromCity: fromCity.trim(),
+      toCity: toCity.trim(),
+      fromPoint: fromPoint.trim().isEmpty ? 'Pickup point' : fromPoint.trim(),
+      toPoint: toPoint.trim().isEmpty ? 'Drop point' : toPoint.trim(),
       departureTime: departureTime,
       priceInr: priceInr,
       seatsAvailable: seats,
@@ -819,11 +1484,12 @@ class AppState extends ChangeNotifier {
       isVerified: true,
       womenOnly: womenOnly,
       instantBook: instantBook,
-      durationLabel: '~${(dist / (isBike ? 35 : 55)).clamp(0.5, 12).toStringAsFixed(1)}h',
+      durationLabel:
+          '~${(dist / (isBike ? 35 : 55)).clamp(0.5, 12).toStringAsFixed(1)}h',
       distanceKm: dist,
       driverNote: driverNote,
       publishedByMe: true,
-      vehicleType: isBike ? 'bike' : (vehicleType == 'ev' ? 'ev' : 'car'),
+      vehicleType: normalizedType,
       helmetProvided: isBike && helmetProvided,
       matchPercent: 100,
       walkingDistanceM: 0,
@@ -839,6 +1505,7 @@ class AppState extends ChangeNotifier {
       dlRcVerified: true,
       tripMode: mode,
     );
+    // Central searchable list (Your rides + Explore/search share this).
     _rides.insert(0, ride);
 
     // Match ride alerts
@@ -870,11 +1537,171 @@ class AppState extends ChangeNotifier {
         createdAt: DateTime.now(),
       ),
     );
+    _saveAccountSettings();
     notifyListeners();
   }
 
   void removeAlert(String id) {
     _alerts.removeWhere((a) => a.id == id);
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  Future<void> loadAccountSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_accountSettingsKey);
+      if (raw == null) {
+        _sosContacts
+          ..clear()
+          ..addAll(const [
+            SosContact(id: 's1', name: 'Mom', phone: '+91 9876542101'),
+            SosContact(id: 's2', name: 'Bestie Priya', phone: '+91 9876548842'),
+          ]);
+        walletBalanceInr = 500;
+        walletPoints = 500;
+        _seedWallet();
+        await _saveAccountSettings();
+        notifyListeners();
+        return;
+      }
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+
+      maskedCalling = map['maskedCalling'] as bool? ?? true;
+      womenOnlyDefault = map['womenOnlyDefault'] as bool? ?? false;
+      autoShareLiveTrip = map['autoShareLiveTrip'] as bool? ?? true;
+      darkMode = map['darkMode'] as bool? ?? false;
+      appLanguage = (map['appLanguage'] as String?) ?? 'English (India)';
+      notifyPush = map['notifyPush'] as bool? ?? true;
+      notifyEmail = map['notifyEmail'] as bool? ?? true;
+      notifySms = map['notifySms'] as bool? ?? false;
+      homeLabel = (map['homeLabel'] as String?) ?? homeLabel;
+      homeCity = (map['homeCity'] as String?) ?? homeCity;
+      officeLabel = (map['officeLabel'] as String?) ?? officeLabel;
+      officeCity = (map['officeCity'] as String?) ?? officeCity;
+      walletBalanceInr = (map['walletBalanceInr'] as num?)?.toInt() ?? 500;
+      walletPoints = (map['walletPoints'] as num?)?.toInt() ?? walletBalanceInr;
+
+      _sosContacts
+        ..clear()
+        ..addAll(
+          ((map['sosContacts'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => SosContact.fromJson(Map<String, dynamic>.from(e)))
+              .where((c) => c.id.isNotEmpty),
+        );
+      _paymentMethods
+        ..clear()
+        ..addAll(
+          ((map['paymentMethods'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => PaymentMethod.fromJson(Map<String, dynamic>.from(e)))
+              .where((m) => m.label.isNotEmpty),
+        );
+      _fuelVouchers
+        ..clear()
+        ..addAll(
+          ((map['fuelVouchers'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => FuelVoucher.fromJson(Map<String, dynamic>.from(e)))
+              .where((v) => v.code.isNotEmpty),
+        );
+      _walletTxns
+        ..clear()
+        ..addAll(
+          ((map['walletTxns'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => WalletTxn.fromJson(Map<String, dynamic>.from(e)))
+              .where((t) => t.id.isNotEmpty),
+        );
+      _alerts
+        ..clear()
+        ..addAll(
+          ((map['alerts'] as List?) ?? const [])
+              .whereType<Map>()
+              .map((e) => RideAlert.fromJson(Map<String, dynamic>.from(e)))
+              .where((a) => a.id.isNotEmpty),
+        );
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveAccountSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _accountSettingsKey,
+        jsonEncode({
+          'maskedCalling': maskedCalling,
+          'womenOnlyDefault': womenOnlyDefault,
+          'autoShareLiveTrip': autoShareLiveTrip,
+          'darkMode': darkMode,
+          'appLanguage': appLanguage,
+          'notifyPush': notifyPush,
+          'notifyEmail': notifyEmail,
+          'notifySms': notifySms,
+          'homeLabel': homeLabel,
+          'homeCity': homeCity,
+          'officeLabel': officeLabel,
+          'officeCity': officeCity,
+          'walletBalanceInr': walletBalanceInr,
+          'walletPoints': walletPoints,
+          'sosContacts':
+              _sosContacts.map((c) => c.toJson()).toList(growable: false),
+          'paymentMethods':
+              _paymentMethods.map((m) => m.toJson()).toList(growable: false),
+          'fuelVouchers':
+              _fuelVouchers.map((v) => v.toJson()).toList(growable: false),
+          'walletTxns':
+              _walletTxns.map((t) => t.toJson()).toList(growable: false),
+          'alerts': _alerts.map((a) => a.toJson()).toList(growable: false),
+        }),
+      );
+    } catch (_) {}
+  }
+
+  /// Clears persisted account + profile prefs (Close account).
+  Future<void> clearAllPersistedUserData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+    } catch (_) {}
+    profileName = _defaultUserName;
+    profileBio = _defaultUserBio;
+    profileImagePath = null;
+    verifiedGovtId = false;
+    verifiedWorkEmail = false;
+    verifiedPhoneSelfie = false;
+    verifiedRc = false;
+    travelPreferences = Set<String>.from(_defaultVibePreferences);
+    _joinedCommunities.clear();
+    _commuteBuddies.clear();
+    _reviews.clear();
+    ratingsReceivedCount = 0;
+    ratingsGivenCount = 0;
+    _favoriteDriverIds.clear();
+    _garage.clear();
+    _sosContacts.clear();
+    _paymentMethods.clear();
+    _fuelVouchers.clear();
+    _walletTxns.clear();
+    _alerts.clear();
+    maskedCalling = true;
+    womenOnlyDefault = false;
+    autoShareLiveTrip = true;
+    darkMode = false;
+    appLanguage = 'English (India)';
+    notifyPush = true;
+    notifyEmail = true;
+    notifySms = false;
+    walletBalanceInr = 500;
+    walletPoints = 500;
+    homeLabel = 'Home · Dwarka Sec 21';
+    homeCity = 'Delhi';
+    officeLabel = 'Office · Infosys Noida';
+    officeCity = 'Noida';
+    shellIndex = 0;
     notifyListeners();
   }
 
@@ -908,9 +1735,13 @@ class AppState extends ChangeNotifier {
     DateTime? date,
     int? passengers,
   }) {
-    searchFrom = from;
-    searchTo = to;
-    if (date != null) searchDate = date;
+    final f = from?.trim();
+    final t = to?.trim();
+    searchFrom = (f == null || f.isEmpty) ? null : f;
+    searchTo = (t == null || t.isEmpty) ? null : t;
+    if (date != null) {
+      searchDate = DateTime(date.year, date.month, date.day);
+    }
     if (passengers != null) searchPassengers = passengers;
     notifyListeners();
   }

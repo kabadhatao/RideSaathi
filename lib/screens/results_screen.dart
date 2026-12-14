@@ -6,7 +6,9 @@ import 'package:provider/provider.dart';
 import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
+import '../widgets/ride_request_sheet.dart';
 import '../widgets/tilt_3d_card.dart';
+import '../widgets/vehicle_type_badge.dart';
 import 'ride_detail_sheet.dart';
 
 class ResultsScreen extends StatefulWidget {
@@ -17,6 +19,7 @@ class ResultsScreen extends StatefulWidget {
     this.initialDate,
     this.passengers = 1,
     this.recurringHint = false,
+    this.initialVehicleFilter,
   });
 
   final String? initialFrom;
@@ -24,6 +27,8 @@ class ResultsScreen extends StatefulWidget {
   final DateTime? initialDate;
   final int passengers;
   final bool recurringHint;
+  /// 'all' | 'car' | 'bike' | 'instant' — synced with Explore filter.
+  final String? initialVehicleFilter;
 
   @override
   State<ResultsScreen> createState() => _ResultsScreenState();
@@ -36,6 +41,33 @@ class _ResultsScreenState extends State<ResultsScreen> {
   bool _instantBook = false;
   bool _sameCompany = false;
   bool _sortByMatch = true;
+  late String _vehicleFilter;
+  /// Within Instant mode: all | car | bike
+  String _instantVehicleSub = 'all';
+  bool _appliedWomenDefault = false;
+
+  bool get _isInstantMode => _vehicleFilter == 'instant';
+
+  @override
+  void initState() {
+    super.initState();
+    _vehicleFilter = widget.initialVehicleFilter ?? 'all';
+    if (_isInstantMode) {
+      _instantBook = true;
+      _instantVehicleSub = 'all';
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_appliedWomenDefault) return;
+    _appliedWomenDefault = true;
+    // Sync Women-Only chip with Account → Women-Only default (once).
+    if (context.read<AppState>().womenOnlyDefault) {
+      _womenOnly = true;
+    }
+  }
 
   void _createAlert() {
     if (!mounted) return;
@@ -73,30 +105,52 @@ class _ResultsScreenState extends State<ResultsScreen> {
   @override
   Widget build(BuildContext context) {
     final appState = context.watch<AppState>();
+    final queryFrom = widget.initialFrom?.trim();
+    final queryTo = widget.initialTo?.trim();
+    // Default chips stay OFF (_verified / _womenOnly start false) so new
+    // publishes aren't hidden until the user explicitly toggles filters.
+    // Instant mode: all Car+Bike instant rides, optionally narrowed by sub-filter.
+    final String? searchVehicleType;
+    final bool searchInstantBook;
+    if (_isInstantMode) {
+      searchInstantBook = true;
+      searchVehicleType = switch (_instantVehicleSub) {
+        'car' => 'car',
+        'bike' => 'bike',
+        _ => 'all', // typeOk all + instantBook => both car & bike Instant
+      };
+    } else {
+      searchInstantBook = _instantBook;
+      searchVehicleType = _vehicleFilter;
+    }
+
     final rides = appState.searchRides(
-      from: widget.initialFrom,
-      to: widget.initialTo,
+      from: queryFrom,
+      to: queryTo,
       date: widget.initialDate,
       passengers: widget.passengers,
       lowestPrice: _lowestPrice,
       verifiedOnly: _verified,
       womenOnly: _womenOnly,
-      instantBook: _instantBook,
+      instantBook: searchInstantBook,
       sameCompany: _sameCompany,
       sortByMatch: _sortByMatch,
+      vehicleType: searchVehicleType,
     );
 
-    final from = (widget.initialFrom?.isNotEmpty ?? false)
-        ? widget.initialFrom!
-        : 'Anywhere';
-    final to =
-        (widget.initialTo?.isNotEmpty ?? false) ? widget.initialTo! : 'Anywhere';
-    final kindLabel = switch (appState.vehicleFilter) {
-      'bike' => 'bikes',
-      'car' => 'cars',
-      'ev' => 'EVs',
-      _ => 'rides',
-    };
+    final from = (queryFrom?.isNotEmpty ?? false) ? queryFrom! : 'Anywhere';
+    final to = (queryTo?.isNotEmpty ?? false) ? queryTo! : 'Anywhere';
+    final kindLabel = _isInstantMode
+        ? switch (_instantVehicleSub) {
+            'car' => 'instant cars',
+            'bike' => 'instant bikes',
+            _ => 'instant rides',
+          }
+        : switch (_vehicleFilter) {
+            'bike' => 'bikes',
+            'car' => 'cars',
+            _ => 'rides',
+          };
 
     return Scaffold(
       appBar: AppBar(
@@ -150,12 +204,150 @@ class _ResultsScreenState extends State<ResultsScreen> {
                 ),
               ),
             ),
+          if (_isInstantMode)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Row(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color(0xFF0B1220),
+                          Color(0xFF152238),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(
+                        color: AppColors.lime.withValues(alpha: 0.65),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: AppColors.lime.withValues(alpha: 0.22),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.bolt_rounded,
+                          size: 16,
+                          color: AppColors.lime,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Instant Rides',
+                          style:
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    color: AppColors.lime,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'Car + Bike · book instantly',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           SizedBox(
             height: 48,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
+                if (_isInstantMode) ...[
+                  _FilterChip(
+                    label: 'All',
+                    selected: _instantVehicleSub == 'all',
+                    icon: Icons.apps_rounded,
+                    onTap: () => setState(() => _instantVehicleSub = 'all'),
+                  ),
+                  _FilterChip(
+                    label: 'Car',
+                    selected: _instantVehicleSub == 'car',
+                    icon: Icons.directions_car_filled_rounded,
+                    onTap: () => setState(() => _instantVehicleSub = 'car'),
+                  ),
+                  _FilterChip(
+                    label: 'Bike',
+                    selected: _instantVehicleSub == 'bike',
+                    icon: Icons.two_wheeler_rounded,
+                    onTap: () => setState(() => _instantVehicleSub = 'bike'),
+                  ),
+                  _FilterChip(
+                    label: 'Exit Instant',
+                    selected: false,
+                    icon: Icons.close_rounded,
+                    onTap: () {
+                      setState(() {
+                        _vehicleFilter = 'all';
+                        _instantBook = false;
+                        _instantVehicleSub = 'all';
+                      });
+                      appState.setVehicleFilter('all');
+                    },
+                  ),
+                ] else ...[
+                  _FilterChip(
+                    label: 'All',
+                    selected: _vehicleFilter == 'all',
+                    icon: Icons.apps_rounded,
+                    onTap: () {
+                      setState(() => _vehicleFilter = 'all');
+                      appState.setVehicleFilter('all');
+                    },
+                  ),
+                  _FilterChip(
+                    label: 'Car',
+                    selected: _vehicleFilter == 'car',
+                    icon: Icons.directions_car_filled_rounded,
+                    onTap: () {
+                      setState(() => _vehicleFilter = 'car');
+                      appState.setVehicleFilter('car');
+                    },
+                  ),
+                  _FilterChip(
+                    label: 'Bike',
+                    selected: _vehicleFilter == 'bike',
+                    icon: Icons.two_wheeler_rounded,
+                    onTap: () {
+                      setState(() => _vehicleFilter = 'bike');
+                      appState.setVehicleFilter('bike');
+                    },
+                  ),
+                  _FilterChip(
+                    label: 'Instant',
+                    selected: false,
+                    icon: Icons.bolt_rounded,
+                    onTap: () {
+                      setState(() {
+                        _vehicleFilter = 'instant';
+                        _instantBook = true;
+                        _instantVehicleSub = 'all';
+                      });
+                      appState.setVehicleFilter('instant');
+                    },
+                  ),
+                ],
                 _FilterChip(
                   label: 'Verified Only',
                   selected: _verified,
@@ -235,19 +427,27 @@ class _ResultsScreenState extends State<ResultsScreen> {
                     if (_lowestPrice) _sortByMatch = false;
                   }),
                 ),
-                _FilterChip(
-                  label: 'Instant Book',
-                  selected: _instantBook,
-                  icon: Icons.bolt_rounded,
-                  onTap: () => setState(() => _instantBook = !_instantBook),
-                ),
+                if (!_isInstantMode)
+                  _FilterChip(
+                    label: 'Instant Book',
+                    selected: _instantBook,
+                    icon: Icons.bolt_rounded,
+                    onTap: () => setState(() => _instantBook = !_instantBook),
+                  ),
               ],
             ),
           ),
           const SizedBox(height: 8),
           Expanded(
             child: rides.isEmpty
-                ? _EmptyResults(onAlert: _createAlert)
+                ? _EmptyResults(
+                    onAlert: _createAlert,
+                    initialFrom: widget.initialFrom,
+                    initialTo: widget.initialTo,
+                    initialDate: widget.initialDate,
+                    passengers: widget.passengers,
+                    vehicleFilter: _vehicleFilter,
+                  )
                 : ListView.separated(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
                     physics: const BouncingScrollPhysics(),
@@ -394,9 +594,7 @@ class _RideCard extends StatelessWidget {
                       child: Icon(
                         ride.isBike
                             ? Icons.two_wheeler_rounded
-                            : ride.isEv
-                                ? Icons.electric_car_rounded
-                                : Icons.directions_car_filled_rounded,
+                            : Icons.directions_car_filled_rounded,
                         size: 12,
                         color: AppColors.lime,
                       ),
@@ -422,6 +620,32 @@ class _RideCard extends StatelessWidget {
                                 ?.copyWith(fontWeight: FontWeight.w800),
                           ),
                         ),
+                        if (ride.publishedByMe) ...[
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.lime.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: AppColors.lime.withValues(alpha: 0.7),
+                              ),
+                            ),
+                            child: Text(
+                              'Your ride',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .labelSmall
+                                  ?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: AppColors.charcoal,
+                                  ),
+                            ),
+                          ),
+                        ],
                         if (ride.isVerified) ...[
                           const SizedBox(width: 4),
                           const Icon(Icons.verified_rounded,
@@ -531,6 +755,8 @@ class _RideCard extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                   ),
+                  const SizedBox(height: 6),
+                  VehicleTypeBadge(ride: ride, compact: true),
                 ],
               ),
             ],
@@ -697,9 +923,7 @@ class _RideCard extends StatelessWidget {
                           ),
                     ),
                     Text(
-                      ride.isBike
-                          ? '1 Seat Only'
-                          : '${ride.seatsAvailable} left',
+                      '${ride.seatsAvailable}/${ride.seatsTotal} left',
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: AppColors.muted,
                             fontWeight: FontWeight.w600,
@@ -715,44 +939,27 @@ class _RideCard extends StatelessWidget {
             spacing: 6,
             runSpacing: 6,
             children: [
-              if (ride.isBike) ...[
+              if (ride.isBike && ride.helmetProvided)
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
-                    color: AppColors.charcoal,
+                    color: AppColors.lime.withValues(alpha: 0.25),
                     borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: AppColors.lime.withValues(alpha: 0.6),
+                    ),
                   ),
                   child: Text(
-                    '1 Seat Only',
+                    'Extra Helmet',
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.lime,
+                          fontWeight: FontWeight.w800,
+                          color: AppColors.charcoal,
                         ),
                   ),
                 ),
-                if (ride.helmetProvided)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: AppColors.lime.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: AppColors.lime.withValues(alpha: 0.6),
-                      ),
-                    ),
-                    child: Text(
-                      'Extra Helmet',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: AppColors.charcoal,
-                          ),
-                    ),
-                  ),
-              ],
               ...ride.vibeTags.take(ride.isBike ? 2 : 3).map(
                     (tag) => Container(
                       padding: const EdgeInsets.symmetric(
@@ -812,9 +1019,21 @@ class _RideCard extends StatelessWidget {
 }
 
 class _EmptyResults extends StatelessWidget {
-  const _EmptyResults({required this.onAlert});
+  const _EmptyResults({
+    required this.onAlert,
+    this.initialFrom,
+    this.initialTo,
+    this.initialDate,
+    this.passengers = 1,
+    this.vehicleFilter = 'all',
+  });
 
   final VoidCallback onAlert;
+  final String? initialFrom;
+  final String? initialTo;
+  final DateTime? initialDate;
+  final int passengers;
+  final String vehicleFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -845,18 +1064,14 @@ class _EmptyResults extends StatelessWidget {
             ElevatedButton.icon(
               onPressed: () {
                 final state = context.read<AppState>();
-                state.postRideRequest(
-                  fromCity: state.searchFrom ?? 'Delhi',
-                  toCity: state.searchTo ?? 'Noida',
-                  when: state.searchDate ?? DateTime.now(),
-                  seats: state.searchPassengers,
-                  note: 'Posted from empty search results',
-                );
-                if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Ride request broadcast to nearby drivers'),
-                  ),
+                showRideRequestSheet(
+                  context: context,
+                  initialFrom: initialFrom ?? state.searchFrom,
+                  initialTo: initialTo ?? state.searchTo,
+                  initialDate: initialDate ?? state.searchDate,
+                  initialSeats: passengers,
+                  initialVehiclePref:
+                      vehicleFilter == 'instant' ? 'all' : vehicleFilter,
                 );
               },
               icon: const Icon(Icons.campaign_rounded, size: 18),
