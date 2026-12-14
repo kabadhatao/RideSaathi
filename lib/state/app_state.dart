@@ -16,6 +16,7 @@ class AppState extends ChangeNotifier {
     _rides = createMockRides();
     _seedInbox();
     _seedDemoBooking();
+    _seedRideRequests();
     _loadProfileImage();
   }
 
@@ -70,6 +71,7 @@ class AppState extends ChangeNotifier {
   final List<ChatThread> _threads = [];
   final List<WalletTxn> _walletTxns = [];
   final List<RideRequest> _rideRequests = [];
+  final Set<String> _hiddenRideRequestIds = {};
   final Set<String> _favoriteDriverIds = {};
   final List<CommuteBuddy> _commuteBuddies = [];
   final List<ReviewModel> _reviews = [];
@@ -237,6 +239,16 @@ class AppState extends ChangeNotifier {
       List.unmodifiable(_paymentMethods);
   List<FuelVoucher> get fuelVouchers => List.unmodifiable(_fuelVouchers);
   List<RideRequest> get rideRequests => List.unmodifiable(_rideRequests);
+
+  /// Active requests visible to drivers/riders (not declined/hidden).
+  List<RideRequest> get openPassengerRequests => _rideRequests
+      .where((r) => r.isActive && !_hiddenRideRequestIds.contains(r.id))
+      .toList(growable: false);
+
+  /// Passenger tab: my active + accepted requests (excludes samples/cancelled).
+  List<RideRequest> get passengerRideRequests => _rideRequests
+      .where((r) => r.postedByMe && (r.isActive || r.isAccepted))
+      .toList(growable: false);
 
   String get inviteShareMessage =>
       'Join me on RideSaathi for zero-commission car & bike pooling! Use code $referralCode for ₹100 wallet credit.';
@@ -1065,6 +1077,230 @@ class AppState extends ChangeNotifier {
     final i = _rideRequests.indexWhere((r) => r.id == id);
     if (i < 0) return;
     _rideRequests[i] = _rideRequests[i].copyWith(status: 'cancelled');
+    notifyListeners();
+  }
+
+  /// Driver/rider declines a passenger request for this session.
+  void hideRideRequest(String id) {
+    if (id.isEmpty) return;
+    _hiddenRideRequestIds.add(id);
+    notifyListeners();
+  }
+
+  /// Seed 1–2 realistic open requests so drivers see the accept flow immediately.
+  void _seedRideRequests() {
+    if (_rideRequests.isNotEmpty) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final tomorrow = today.add(const Duration(days: 1));
+    _rideRequests.addAll([
+      RideRequest(
+        id: 'req_sample_01',
+        fromCity: 'Delhi',
+        toCity: 'Gurugram',
+        date: today.weekday == DateTime.sunday ? tomorrow : today,
+        timeWindow: 'evening',
+        seats: 1,
+        vehiclePref: 'all',
+        maxBudget: 200,
+        note: '1 bag',
+        status: 'active',
+        createdAt: now.subtract(const Duration(minutes: 18)),
+        postedByMe: false,
+      ),
+      RideRequest(
+        id: 'req_sample_02',
+        fromCity: 'Noida',
+        toCity: 'Delhi',
+        date: tomorrow,
+        timeWindow: 'morning',
+        seats: 1,
+        vehiclePref: 'bike',
+        maxBudget: 120,
+        note: 'Office commute · helmet OK',
+        status: 'active',
+        createdAt: now.subtract(const Duration(hours: 2)),
+        postedByMe: false,
+      ),
+    ]);
+  }
+
+  static String defaultPickupLabelForWindow(String timeWindow) =>
+      switch (timeWindow) {
+        'morning' => '8:00 AM',
+        'afternoon' => '2:00 PM',
+        'evening' => '6:30 PM',
+        _ => '10:00 AM',
+      };
+
+  DateTime _departureForRequest(RideRequest req, String timeLabel) {
+    final base = DateTime(req.date.year, req.date.month, req.date.day);
+    final parsed = _tryParsePickupTime(timeLabel);
+    if (parsed != null) {
+      return DateTime(
+        base.year,
+        base.month,
+        base.day,
+        parsed.$1,
+        parsed.$2,
+      );
+    }
+    final hour = switch (req.timeWindow) {
+      'morning' => 8,
+      'afternoon' => 14,
+      'evening' => 18,
+      _ => 10,
+    };
+    return DateTime(base.year, base.month, base.day, hour, 30);
+  }
+
+  /// Returns (hour, minute) in 24h, or null.
+  static (int, int)? _tryParsePickupTime(String raw) {
+    final t = raw.trim().toUpperCase();
+    if (t.isEmpty) return null;
+    final match = RegExp(
+      r'^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?$',
+    ).firstMatch(t);
+    if (match == null) return null;
+    var hour = int.tryParse(match.group(1) ?? '') ?? -1;
+    final minute = int.tryParse(match.group(2) ?? '0') ?? 0;
+    final ampm = match.group(3);
+    if (hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
+    if (ampm == 'PM' && hour < 12) hour += 12;
+    if (ampm == 'AM' && hour == 12) hour = 0;
+    return (hour, minute);
+  }
+
+  /// Driver/rider accepts an open passenger request → confirmed ride + boarding pass.
+  void acceptRideRequest(
+    String requestId, {
+    required String vehicleName,
+    required String vehicleType,
+    required int fare,
+    required String time,
+  }) {
+    final i = _rideRequests.indexWhere((r) => r.id == requestId);
+    if (i < 0) return;
+    final req = _rideRequests[i];
+    if (!req.isActive) return;
+
+    final normalizedType =
+        vehicleType.trim().toLowerCase() == 'bike' ? 'bike' : 'car';
+    final isBike = normalizedType == 'bike';
+    final model = vehicleName.trim().isEmpty
+        ? (isBike ? 'Bike' : 'Car')
+        : vehicleName.trim();
+    final seats = isBike ? 1 : req.seats.clamp(1, 6);
+    final price = fare.clamp(1, 99999);
+    final pickupLabel = time.trim().isEmpty
+        ? defaultPickupLabelForWindow(req.timeWindow)
+        : time.trim();
+    final departure = _departureForRequest(req, pickupLabel);
+    final driver = profileName.trim().isEmpty ? 'You' : profileName.trim();
+    final initials = driver.length >= 2
+        ? driver.substring(0, 2).toUpperCase()
+        : driver.toUpperCase().padRight(2, 'Y');
+
+    _rideRequests[i] = req.copyWith(
+      status: 'accepted',
+      acceptedVehicleName: model,
+      acceptedVehicleType: normalizedType,
+      acceptedFare: price,
+      acceptedTime: pickupLabel,
+      acceptedDriverName: driver,
+    );
+
+    final typeMatches =
+        _garage.where((v) => v.type == normalizedType).toList(growable: false);
+    final exactMatches = typeMatches
+        .where((v) => v.model.toLowerCase() == model.toLowerCase())
+        .toList(growable: false);
+    final garageMatch =
+        exactMatches.isNotEmpty
+            ? exactMatches.first
+            : (typeMatches.isNotEmpty ? typeMatches.first : null);
+    final color = (garageMatch?.color.trim().isNotEmpty ?? false)
+        ? garageMatch!.color
+        : '—';
+    final plate = (garageMatch?.plate.trim().isNotEmpty ?? false)
+        ? garageMatch!.plate
+        : 'NEW · PENDING';
+    final dist =
+        (price * (isBike ? 0.35 : 0.55)).roundToDouble().clamp(8.0, 80.0);
+
+    final ride = RideModel(
+      id: 'ride_${_uuid.v4().substring(0, 6)}',
+      driverName: driver,
+      driverInitials: initials,
+      rating: 5.0,
+      tripsCompleted: 1,
+      carModel: model,
+      carColor: color,
+      plateNumber: plate,
+      fromCity: req.fromCity,
+      toCity: req.toCity,
+      fromPoint: 'Pickup · flexible',
+      toPoint: 'Drop · as discussed',
+      departureTime: departure,
+      priceInr: price,
+      seatsAvailable: 0,
+      seatsTotal: seats,
+      vibeTags: const ['Request accepted'],
+      isVerified: true,
+      womenOnly: false,
+      instantBook: true,
+      durationLabel:
+          '~${(dist / (isBike ? 35 : 55)).clamp(0.5, 12).toStringAsFixed(1)}h',
+      distanceKm: dist,
+      driverNote: req.note.isEmpty
+          ? 'Accepted from passenger request'
+          : 'Passenger note: ${req.note}',
+      publishedByMe: true,
+      vehicleType: normalizedType,
+      helmetProvided: isBike && (garageMatch?.helmetProvided ?? true),
+      matchPercent: 100,
+      walkingDistanceM: 0,
+      companyName: profileCompany,
+      corporateVerified: true,
+      dlRcVerified: true,
+      tripMode: dist <= 80 ? 'commute' : 'onetime',
+    );
+    _rides.insert(0, ride);
+
+    final pin = (1000 + _rng.nextInt(9000)).toString();
+    final pass = BookedPass(
+      bookingId: _uuid.v4().substring(0, 8).toUpperCase(),
+      ride: ride,
+      seatsBooked: seats,
+      totalInr: price * seats,
+      pickupPin: pin,
+      bookedAt: DateTime.now(),
+      status: BookingStatus.confirmed,
+      asPassenger: true,
+    );
+    _passes.insert(0, pass);
+
+    _threads.insert(
+      0,
+      ChatThread(
+        id: 'chat_${_uuid.v4().substring(0, 6)}',
+        peerName: driver,
+        peerInitials: initials,
+        rideLabel: '${req.fromCity} → ${req.toCity}',
+        bookingId: pass.bookingId,
+        unread: 0,
+        messages: [
+          ChatMessage(
+            id: _uuid.v4(),
+            text:
+                'Ride request accepted · $model · ₹$price/seat · pickup $pickupLabel. OTP ${pass.pickupPin}',
+            fromMe: false,
+            sentAt: DateTime.now(),
+          ),
+        ],
+      ),
+    );
+
     notifyListeners();
   }
 

@@ -455,9 +455,17 @@ class RideRequest {
   final String vehiclePref;
   final int? maxBudget;
   final String note;
-  /// active | cancelled
+  /// active | cancelled | accepted
   final String status;
   final DateTime createdAt;
+  final String? acceptedVehicleName;
+  /// car | bike
+  final String? acceptedVehicleType;
+  final int? acceptedFare;
+  final String? acceptedTime;
+  final String? acceptedDriverName;
+  /// False for seeded marketplace samples (driver tab only).
+  final bool postedByMe;
 
   const RideRequest({
     required this.id,
@@ -471,12 +479,19 @@ class RideRequest {
     this.note = '',
     this.status = 'active',
     required this.createdAt,
+    this.acceptedVehicleName,
+    this.acceptedVehicleType,
+    this.acceptedFare,
+    this.acceptedTime,
+    this.acceptedDriverName,
+    this.postedByMe = true,
   });
 
   /// Back-compat alias used by older call sites.
   DateTime get when => date;
 
   bool get isActive => status == 'active';
+  bool get isAccepted => status == 'accepted';
 
   String get timeWindowLabel => switch (timeWindow) {
         'morning' => 'Morning (6 AM–12 PM)',
@@ -491,7 +506,18 @@ class RideRequest {
         _ => 'All',
       };
 
-  RideRequest copyWith({String? status}) {
+  String get acceptedVehicleTypeLabel =>
+      (acceptedVehicleType ?? '').toLowerCase() == 'bike' ? 'Bike' : 'Car';
+
+  RideRequest copyWith({
+    String? status,
+    String? acceptedVehicleName,
+    String? acceptedVehicleType,
+    int? acceptedFare,
+    String? acceptedTime,
+    String? acceptedDriverName,
+    bool? postedByMe,
+  }) {
     return RideRequest(
       id: id,
       fromCity: fromCity,
@@ -504,6 +530,12 @@ class RideRequest {
       note: note,
       status: status ?? this.status,
       createdAt: createdAt,
+      acceptedVehicleName: acceptedVehicleName ?? this.acceptedVehicleName,
+      acceptedVehicleType: acceptedVehicleType ?? this.acceptedVehicleType,
+      acceptedFare: acceptedFare ?? this.acceptedFare,
+      acceptedTime: acceptedTime ?? this.acceptedTime,
+      acceptedDriverName: acceptedDriverName ?? this.acceptedDriverName,
+      postedByMe: postedByMe ?? this.postedByMe,
     );
   }
 }

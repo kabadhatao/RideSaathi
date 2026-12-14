@@ -8,6 +8,7 @@ import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import '../widgets/accept_ride_request_sheet.dart';
 import '../widgets/flippable_pass_card.dart';
 import '../widgets/vehicle_type_badge.dart';
 
@@ -109,7 +110,7 @@ class _PassengerRides extends StatelessWidget {
         .where((p) =>
             p.asPassenger && p.status == BookingStatus.cancelled)
         .toList();
-    final requests = state.activeRideRequests;
+    final requests = state.passengerRideRequests;
 
     if (upcoming.isEmpty &&
         past.isEmpty &&
@@ -176,6 +177,18 @@ class _RideRequestCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fmt = DateFormat('EEE, d MMM');
+    final accepted = request.isAccepted;
+    final badgeBg = accepted
+        ? AppColors.success.withValues(alpha: 0.18)
+        : AppColors.lime.withValues(alpha: 0.25);
+    final badgeBorder = accepted
+        ? AppColors.success.withValues(alpha: 0.55)
+        : AppColors.lime.withValues(alpha: 0.6);
+    final badgeText = accepted
+        ? 'Accepted · Confirmed'
+        : 'Active · Waiting for drivers';
+    final badgeFg = accepted ? AppColors.success : AppColors.charcoal;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -202,17 +215,15 @@ class _RideRequestCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
                 decoration: BoxDecoration(
-                  color: AppColors.lime.withValues(alpha: 0.25),
+                  color: badgeBg,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
-                  border: Border.all(
-                    color: AppColors.lime.withValues(alpha: 0.6),
-                  ),
+                  border: Border.all(color: badgeBorder),
                 ),
                 child: Text(
-                  'Active · Waiting for drivers',
+                  badgeText,
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         fontWeight: FontWeight.w800,
-                        color: AppColors.charcoal,
+                        color: badgeFg,
                       ),
                 ),
               ),
@@ -230,43 +241,54 @@ class _RideRequestCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _Chip(text: '${request.seats} seat${request.seats == 1 ? '' : 's'}'),
+              _Chip(
+                text:
+                    '${request.seats} seat${request.seats == 1 ? '' : 's'}',
+              ),
               _Chip(text: request.vehiclePrefLabel),
               if (request.maxBudget != null)
                 _Chip(text: 'Max ₹${request.maxBudget}/seat'),
               if (request.note.isNotEmpty) _Chip(text: request.note),
+              if (accepted && request.acceptedVehicleType != null)
+                _Chip(text: request.acceptedVehicleTypeLabel),
+              if (accepted && request.acceptedFare != null)
+                _Chip(text: '₹${request.acceptedFare}/seat'),
+              if (accepted && (request.acceptedVehicleName?.isNotEmpty ?? false))
+                _Chip(text: request.acceptedVehicleName!),
             ],
           ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerRight,
-            child: OutlinedButton(
-              onPressed: () {
-                context.read<AppState>().cancelRideRequest(request.id);
-                showAppSnack(context, 'Ride request cancelled');
-              },
-              style: OutlinedButton.styleFrom(
-                foregroundColor: const Color(0xFFDC2626),
-                side: const BorderSide(color: Color(0xFFDC2626)),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+          if (!accepted) ...[
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton(
+                onPressed: () {
+                  context.read<AppState>().cancelRideRequest(request.id);
+                  showAppSnack(context, 'Ride request cancelled');
+                },
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFDC2626),
+                  side: const BorderSide(color: Color(0xFFDC2626)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                child: Text(
+                  'Cancel Request',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: const Color(0xFFDC2626),
+                        fontWeight: FontWeight.w800,
+                      ),
                 ),
-              ),
-              child: Text(
-                'Cancel Request',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: const Color(0xFFDC2626),
-                      fontWeight: FontWeight.w800,
-                    ),
               ),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -287,6 +309,7 @@ class _DriverRidesState extends State<_DriverRides> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final published = state.myPublishedRides;
+    final openRequests = state.openPassengerRequests;
     final myIds = published.map((r) => r.id).toSet();
     final pending = state.passes
         .where((p) =>
@@ -302,7 +325,7 @@ class _DriverRidesState extends State<_DriverRides> {
       };
     }).toList();
 
-    if (published.isEmpty) {
+    if (published.isEmpty && openRequests.isEmpty && pending.isEmpty) {
       return const _EmptyState(
         title: 'No published rides',
         subtitle: 'Tap Publish to offer seats and cut fuel costs.',
@@ -317,57 +340,179 @@ class _DriverRidesState extends State<_DriverRides> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
       physics: const BouncingScrollPhysics(),
       children: [
+        if (openRequests.isNotEmpty) ...[
+          _SectionLabel('Open Passenger Requests'),
+          const SizedBox(height: 10),
+          ...openRequests.map(
+            (r) => _OpenPassengerRequestCard(request: r),
+          ),
+          const SizedBox(height: 16),
+        ],
         if (pending.isNotEmpty) ...[
           _SectionLabel('Booking requests'),
           const SizedBox(height: 10),
           ...pending.map((p) => _PendingRequestCard(pass: p)),
           const SizedBox(height: 16),
         ],
-        _SectionLabel('Published'),
-        if (showVehicleFilters) ...[
+        if (published.isNotEmpty || openRequests.isNotEmpty) ...[
+          _SectionLabel('Published'),
+          if (showVehicleFilters) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _DriverVehicleFilterChip(
+                  label: 'All',
+                  icon: Icons.apps_rounded,
+                  selected: _vehicleFilter == 'all',
+                  onTap: () => setState(() => _vehicleFilter = 'all'),
+                ),
+                _DriverVehicleFilterChip(
+                  label: 'Car',
+                  icon: Icons.directions_car_filled_rounded,
+                  selected: _vehicleFilter == 'car',
+                  onTap: () => setState(() => _vehicleFilter = 'car'),
+                ),
+                _DriverVehicleFilterChip(
+                  label: 'Bike',
+                  icon: Icons.two_wheeler_rounded,
+                  selected: _vehicleFilter == 'bike',
+                  onTap: () => setState(() => _vehicleFilter = 'bike'),
+                ),
+              ],
+            ),
+          ],
+          const SizedBox(height: 10),
+          if (published.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 16),
+              child: Text(
+                'Accept a passenger request or tap Publish to offer seats.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            )
+          else if (filtered.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Text(
+                _vehicleFilter == 'bike'
+                    ? 'No bike rides published yet.'
+                    : 'No car rides published yet.',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w600,
+                    ),
+              ),
+            )
+          else
+            ...filtered.map((ride) => _PublishedRideCard(ride: ride)),
+        ],
+      ],
+    );
+  }
+}
+
+class _OpenPassengerRequestCard extends StatelessWidget {
+  const _OpenPassengerRequestCard({required this.request});
+
+  final RideRequest request;
+
+  Future<void> _accept(BuildContext context) async {
+    final ok = await showAcceptRideRequestSheet(context, request: request);
+    if (!context.mounted || !ok) return;
+    showAppSnack(
+      context,
+      'Ride request accepted! Added to your active rides.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('EEE, d MMM');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: AppShadows.soft,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${request.fromCity} → ${request.toCity}',
+            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w900,
+                ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '${fmt.format(request.date)} · ${request.timeWindowLabel}',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                ),
+          ),
           const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
-              _DriverVehicleFilterChip(
-                label: 'All',
-                icon: Icons.apps_rounded,
-                selected: _vehicleFilter == 'all',
-                onTap: () => setState(() => _vehicleFilter = 'all'),
+              _Chip(
+                text:
+                    '${request.seats} seat${request.seats == 1 ? '' : 's'}',
               ),
-              _DriverVehicleFilterChip(
-                label: 'Car',
-                icon: Icons.directions_car_filled_rounded,
-                selected: _vehicleFilter == 'car',
-                onTap: () => setState(() => _vehicleFilter = 'car'),
-              ),
-              _DriverVehicleFilterChip(
-                label: 'Bike',
-                icon: Icons.two_wheeler_rounded,
-                selected: _vehicleFilter == 'bike',
-                onTap: () => setState(() => _vehicleFilter = 'bike'),
-              ),
+              _Chip(text: request.vehiclePrefLabel),
+              if (request.maxBudget != null)
+                _Chip(text: 'Max ₹${request.maxBudget}/seat'),
+              if (request.note.isNotEmpty) _Chip(text: request.note),
             ],
           ),
-        ],
-        const SizedBox(height: 10),
-        if (filtered.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 24),
-            child: Text(
-              _vehicleFilter == 'bike'
-                  ? 'No bike rides published yet.'
-                  : 'No car rides published yet.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
+          const SizedBox(height: 14),
+          SizedBox(
+            width: double.infinity,
+            height: 48,
+            child: ElevatedButton(
+              onPressed: () => _accept(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.charcoal,
+                foregroundColor: AppColors.lime,
+                elevation: 0,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              child: Text(
+                'Accept Request',
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w900,
+                      color: AppColors.lime,
+                    ),
+              ),
             ),
-          )
-        else
-          ...filtered.map((ride) => _PublishedRideCard(ride: ride)),
-      ],
+          ),
+          const SizedBox(height: 6),
+          Center(
+            child: TextButton(
+              onPressed: () {
+                context.read<AppState>().hideRideRequest(request.id);
+                showAppSnack(context, 'Request hidden');
+              },
+              child: Text(
+                'Decline / Hide',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w700,
+                    ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
