@@ -155,7 +155,7 @@ class _GovtIdVerificationBodyState extends State<_GovtIdVerificationBody> {
                 borderRadius: BorderRadius.circular(AppRadii.lg),
                 border: Border.all(color: AppColors.softGray),
               ),
-              child: const Text(
+              child: Text(
                 'No capture yet',
                 style: TextStyle(
                   color: AppColors.muted,

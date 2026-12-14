@@ -141,7 +141,7 @@ class _WorkEmailSheetBodyState extends State<_WorkEmailSheetBody> {
                         _otpCtrl.clear();
                         _status = '';
                       }),
-              child: const Text('Change email',
+              child: Text('Change email',
                   style: TextStyle(color: AppColors.muted)),
             ),
         ],

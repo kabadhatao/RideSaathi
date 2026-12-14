@@ -148,7 +148,7 @@ class _RcVerificationBodyState extends State<_RcVerificationBody> {
                 borderRadius: BorderRadius.circular(AppRadii.lg),
                 border: Border.all(color: AppColors.softGray),
               ),
-              child: const Text(
+              child: Text(
                 'No RC capture yet',
                 style: TextStyle(
                   color: AppColors.muted,

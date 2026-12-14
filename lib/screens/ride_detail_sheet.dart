@@ -92,7 +92,7 @@ class _RideDetailSheetState extends State<RideDetailSheet> {
       maxChildSize: 0.94,
       builder: (context, scrollController) {
         return Container(
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.background,
             borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
           ),
@@ -332,7 +332,7 @@ class _RideDetailSheetState extends State<RideDetailSheet> {
                             (tag) => Chip(
                               label: Text(tag),
                               backgroundColor: AppColors.card,
-                              side: const BorderSide(color: AppColors.softGray),
+                              side: BorderSide(color: AppColors.softGray),
                             ),
                           )
                           .toList(),
@@ -673,7 +673,7 @@ class _RoundIconButton extends StatelessWidget {
             color: AppColors.background,
             borderRadius: BorderRadius.circular(14),
           ),
-          child: Icon(icon, color: AppColors.charcoal),
+          child: Icon(icon, color: AppColors.text),
         ),
       ),
     );

@@ -323,7 +323,7 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
                           onPressed: _back,
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.charcoal,
-                            side: const BorderSide(color: AppColors.softGray),
+                            side: BorderSide(color: AppColors.softGray),
                             padding: const EdgeInsets.symmetric(vertical: 16),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(18),
@@ -470,7 +470,7 @@ class _StepperBar extends StatelessWidget {
                   '${i + 1}. ${labels[i]}',
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(
                         fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                        color: active ? AppColors.charcoal : AppColors.muted,
+                        color: active ? AppColors.text : AppColors.muted,
                       ),
                 ),
               ],
@@ -1040,14 +1040,14 @@ class _VehicleTypeChip extends StatelessWidget {
               Icon(
                 icon,
                 size: 20,
-                color: selected ? AppColors.lime : AppColors.charcoal,
+                color: selected ? AppColors.lime : AppColors.text,
               ),
               const SizedBox(width: 8),
               Text(
                 label,
                 style: Theme.of(context).textTheme.titleSmall?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: selected ? AppColors.lime : AppColors.charcoal,
+                      color: selected ? AppColors.lime : AppColors.text,
                     ),
               ),
             ],

@@ -15,6 +15,7 @@ import '../widgets/govt_id_verification_sheet.dart';
 import '../widgets/rc_verification_sheet.dart';
 import '../widgets/selfie_verification_sheet.dart';
 import '../widgets/work_email_sheet.dart';
+import 'admin_panel_screen.dart';
 import 'wallet_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -137,6 +138,9 @@ class _ProfileScreenState extends State<ProfileScreen>
         return;
       case 'Help support':
         showSupportSheet(context);
+        return;
+      case 'Admin Command Center':
+        showAdminPinGate(context);
         return;
       case 'Terms':
         showAppSheet(
@@ -307,7 +311,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                   label: const Text('Choose from Gallery'),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.charcoal,
-                    side: const BorderSide(color: AppColors.softGray),
+                    side: BorderSide(color: AppColors.softGray),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(AppRadii.md),
@@ -967,16 +971,16 @@ class _ProfileScreenState extends State<ProfileScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
               AppColors.backgroundWarm,
               AppColors.background,
-              Color(0xFFEEF0F6),
+              AppColors.scaffoldGlow,
             ],
-            stops: [0.0, 0.4, 1.0],
+            stops: const [0.0, 0.4, 1.0],
           ),
         ),
         child: SafeArea(
@@ -1000,6 +1004,7 @@ class _ProfileScreenState extends State<ProfileScreen>
                           Theme.of(context).textTheme.headlineSmall?.copyWith(
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: -0.7,
+                                color: AppColors.text,
                               ),
                     ),
                     const SizedBox(height: 4),
@@ -1130,7 +1135,7 @@ class _ProfileAvatarImage extends StatelessWidget {
           width: 72,
           height: 72,
           fit: BoxFit.cover,
-          errorBuilder: (context, error, stackTrace) => const Icon(
+          errorBuilder: (context, error, stackTrace) => Icon(
             Icons.person_rounded,
             size: 36,
             color: AppColors.mutedSoft,
@@ -1138,7 +1143,7 @@ class _ProfileAvatarImage extends StatelessWidget {
         ),
       );
     }
-    return const Icon(
+    return Icon(
       Icons.person_rounded,
       size: 36,
       color: AppColors.mutedSoft,
@@ -1191,8 +1196,8 @@ class _HeroTrustCard extends StatelessWidget {
                           color: AppColors.lime,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.edit_rounded,
-                            size: 12, color: AppColors.charcoal),
+                        child: Icon(Icons.edit_rounded,
+                            size: 12, color: AppColors.text),
                       ),
                     ),
                   ],
@@ -1322,46 +1327,56 @@ class _VerificationHub extends StatelessWidget {
         children: [
           for (var i = 0; i < items.length; i++) ...[
             if (i > 0) const Divider(height: 1),
-            InkWell(
-              onTap: items[i].$2 ? null : () => onAction(items[i].$3),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Row(
-                  children: [
-                    Icon(items[i].$4,
+            Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: items[i].$2 ? null : () => onAction(items[i].$3),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  child: Row(
+                    children: [
+                      Icon(
+                        items[i].$4,
                         size: 20,
                         color: items[i].$2
                             ? AppColors.success
-                            : AppColors.muted),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        items[i].$1,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            : AppColors.muted,
                       ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: items[i].$2
-                            ? AppColors.success.withValues(alpha: 0.15)
-                            : AppColors.softGray,
-                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          items[i].$1,
+                          style:
+                              Theme.of(context).textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.text,
+                                  ),
+                        ),
                       ),
-                      child: Text(
-                        items[i].$2 ? 'Verified' : 'Verify',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: items[i].$2
-                                  ? AppColors.success
-                                  : AppColors.charcoal,
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: items[i].$2
+                              ? AppColors.success.withValues(alpha: 0.15)
+                              : AppColors.softGray,
+                          borderRadius: BorderRadius.circular(AppRadii.pill),
+                        ),
+                        child: Text(
+                          items[i].$2 ? 'Verified' : 'Verify',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    fontWeight: FontWeight.w800,
+                                    color: items[i].$2
+                                        ? AppColors.success
+                                        : AppColors.text,
+                                  ),
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1794,7 +1809,7 @@ class _BuddiesCommunitiesReviews extends StatelessWidget {
                                       'Removed ${b.name}',
                                     );
                                   },
-                                  child: const Icon(
+                                  child: Icon(
                                     Icons.close_rounded,
                                     size: 16,
                                     color: AppColors.muted,
@@ -2031,6 +2046,13 @@ class _AccountTab extends StatelessWidget {
               onTap: () => onAction('Help support'),
             ),
             _AccountItem(
+              icon: Icons.shield_moon_rounded,
+              accent: AppColors.lime,
+              title: 'Admin Command Center',
+              subtitle: 'PIN-gated ops desk',
+              onTap: () => onAction('Admin Command Center'),
+            ),
+            _AccountItem(
               icon: Icons.gavel_rounded,
               accent: AppColors.muted,
               title: 'Terms & Privacy',
@@ -2092,7 +2114,8 @@ class _ReferCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final code = context.watch<AppState>().referralCode;
+    final s = context.watch<AppState>();
+    final code = s.referralCode;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
@@ -2113,7 +2136,7 @@ class _ReferCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Refer & Earn ₹100',
+                    'Refer & Earn ₹${s.referralRewardInr}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                           color: AppColors.lime,
                           fontWeight: FontWeight.w900,
@@ -2168,17 +2191,27 @@ class _SafetyHub extends StatelessWidget {
         children: [
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.contact_emergency_rounded),
-            title: const Text('Emergency SOS Contacts',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            leading: Icon(Icons.contact_emergency_rounded, color: AppColors.muted),
+            title: Text(
+              'Emergency SOS Contacts',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: Text('${s.sosContacts.length} trusted contacts'),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppColors.muted),
             onTap: () => onAction('SOS contacts'),
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Masked Calling',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            title: Text(
+              'Masked Calling',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: const Text('Hide phone number on calls'),
             value: s.maskedCalling,
             activeThumbColor: AppColors.charcoal,
@@ -2187,8 +2220,13 @@ class _SafetyHub extends StatelessWidget {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Women-Only / Same-Gender Default',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            title: Text(
+              'Women-Only / Same-Gender Default',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             value: s.womenOnlyDefault,
             activeThumbColor: AppColors.charcoal,
             activeTrackColor: AppColors.lime,
@@ -2196,8 +2234,13 @@ class _SafetyHub extends StatelessWidget {
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            title: const Text('Auto-Share Live Trip',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            title: Text(
+              'Auto-Share Live Trip',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: const Text('Share ETA with SOS contacts'),
             value: s.autoShareLiveTrip,
             activeThumbColor: AppColors.charcoal,
@@ -2224,9 +2267,14 @@ class _PrefsSection extends StatelessWidget {
         children: [
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.notifications_none_rounded),
-            title: const Text('Notifications',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            leading: Icon(Icons.notifications_none_rounded, color: AppColors.muted),
+            title: Text(
+              'Notifications',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: Text(
               [
                 if (s.notifyPush) 'Push',
@@ -2240,28 +2288,41 @@ class _PrefsSection extends StatelessWidget {
                       if (s.notifySms) 'SMS',
                     ].join(' · '),
             ),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppColors.muted),
             onTap: () => onAction('Notifications'),
           ),
           ListTile(
             contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.language_rounded),
-            title: const Text('Language',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            leading: Icon(Icons.language_rounded, color: AppColors.muted),
+            title: Text(
+              'Language',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: Text(s.appLanguage),
-            trailing: const Icon(Icons.chevron_right_rounded),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppColors.muted),
             onTap: () => onAction('Language'),
           ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
-            secondary: const Icon(Icons.dark_mode_outlined),
-            title: const Text('Dark / Light Mode',
-                style: TextStyle(fontWeight: FontWeight.w700)),
+            secondary: Icon(Icons.dark_mode_outlined, color: AppColors.muted),
+            title: Text(
+              'Dark / Light Mode',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
             subtitle: Text(s.darkMode ? 'Dark' : 'Light'),
             value: s.darkMode,
             activeThumbColor: AppColors.charcoal,
             activeTrackColor: AppColors.lime,
-            onChanged: (v) => s.setDarkMode(v),
+            onChanged: (v) {
+              FocusManager.instance.primaryFocus?.unfocus();
+              s.setDarkMode(v);
+            },
           ),
         ],
       ),
@@ -2292,7 +2353,9 @@ class _BentoBlock extends StatelessWidget {
       decoration: BoxDecoration(
         color: dark ? AppColors.charcoal : AppColors.card,
         borderRadius: BorderRadius.circular(AppRadii.xl),
-        border: dark ? null : Border.all(color: AppColors.hairline),
+        border: dark
+            ? null
+            : Border.all(color: AppColors.border),
         boxShadow: AppShadows.card,
       ),
       child: Column(
@@ -2308,7 +2371,7 @@ class _BentoBlock extends StatelessWidget {
                       title,
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                             fontWeight: FontWeight.w900,
-                            color: dark ? Colors.white : AppColors.ink,
+                            color: dark ? Colors.white : AppColors.text,
                           ),
                     ),
                     Text(
@@ -2367,6 +2430,7 @@ class _AccountGroup extends StatelessWidget {
           title,
           style: Theme.of(context).textTheme.titleMedium?.copyWith(
                 fontWeight: FontWeight.w900,
+                color: AppColors.text,
               ),
         ),
         Text(
@@ -2380,62 +2444,75 @@ class _AccountGroup extends StatelessWidget {
           decoration: BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.circular(AppRadii.xl),
-            border: Border.all(color: AppColors.hairline),
+            border: Border.all(color: AppColors.border),
             boxShadow: AppShadows.card,
           ),
           child: Column(
             children: [
               for (var i = 0; i < items.length; i++) ...[
                 if (i > 0) const Divider(height: 1, indent: 68),
-                InkWell(
-                  onTap: items[i].onTap,
-                  borderRadius: BorderRadius.vertical(
-                    top: i == 0
-                        ? const Radius.circular(AppRadii.xl)
-                        : Radius.zero,
-                    bottom: i == items.length - 1
-                        ? const Radius.circular(AppRadii.xl)
-                        : Radius.zero,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 14, vertical: 12),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 42,
-                          height: 42,
-                          decoration: BoxDecoration(
-                            color: items[i].accent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(14),
+                Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: items[i].onTap,
+                    borderRadius: BorderRadius.vertical(
+                      top: i == 0
+                          ? const Radius.circular(AppRadii.xl)
+                          : Radius.zero,
+                      bottom: i == items.length - 1
+                          ? const Radius.circular(AppRadii.xl)
+                          : Radius.zero,
+                    ),
+                    splashFactory: NoSplash.splashFactory,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 12),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: items[i].accent.withValues(alpha: 0.12),
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Icon(
+                              items[i].icon,
+                              size: 20,
+                              color: items[i].accent,
+                            ),
                           ),
-                          child: Icon(items[i].icon, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                items[i].title,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .titleSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
-                              Text(
-                                items[i].subtitle,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(color: AppColors.muted),
-                              ),
-                            ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  items[i].title,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        color: AppColors.text,
+                                      ),
+                                ),
+                                Text(
+                                  items[i].subtitle,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodySmall
+                                      ?.copyWith(color: AppColors.muted),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
-                        const Icon(Icons.chevron_right_rounded,
-                            color: AppColors.mutedSoft),
-                      ],
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: AppColors.mutedSoft,
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),

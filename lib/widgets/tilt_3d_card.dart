@@ -12,7 +12,7 @@ class Tilt3DCard extends StatefulWidget {
     this.borderRadius = 24,
     this.onTap,
     this.padding = EdgeInsets.zero,
-    this.backgroundColor = AppColors.card,
+    this.backgroundColor,
     this.enableSheen = true,
     this.shadows,
   });
@@ -22,7 +22,7 @@ class Tilt3DCard extends StatefulWidget {
   final double borderRadius;
   final VoidCallback? onTap;
   final EdgeInsetsGeometry padding;
-  final Color backgroundColor;
+  final Color? backgroundColor;
   final bool enableSheen;
   final List<BoxShadow>? shadows;
 

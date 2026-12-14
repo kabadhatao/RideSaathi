@@ -38,6 +38,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: AppColors.background,
       body: SafeArea(
         bottom: false,
         child: Column(
@@ -52,6 +53,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
                     'Your rides',
                     style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                           fontWeight: FontWeight.w900,
+                          color: AppColors.text,
                         ),
                   ),
                   Text(
@@ -68,7 +70,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
                     labelPadding: const EdgeInsets.only(right: 24),
                     indicatorColor: AppColors.lime,
                     indicatorWeight: 3,
-                    labelColor: AppColors.charcoal,
+                    labelColor: AppColors.text,
                     unselectedLabelColor: AppColors.muted,
                     dividerColor: Colors.transparent,
                     labelStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -554,14 +556,14 @@ class _DriverVehicleFilterChip extends StatelessWidget {
               Icon(
                 icon,
                 size: 14,
-                color: selected ? AppColors.lime : AppColors.charcoal,
+                color: selected ? AppColors.lime : AppColors.text,
               ),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                       fontWeight: FontWeight.w800,
-                      color: selected ? AppColors.lime : AppColors.charcoal,
+                      color: selected ? AppColors.lime : AppColors.text,
                     ),
               ),
             ],
@@ -756,7 +758,7 @@ class _ActiveRidePanel extends StatelessWidget {
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.charcoal,
-                        side: const BorderSide(color: AppColors.softGray),
+                        side: BorderSide(color: AppColors.softGray),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
@@ -1255,7 +1257,7 @@ class _EmptyState extends StatelessWidget {
                 borderRadius: BorderRadius.circular(24),
                 boxShadow: AppShadows.soft,
               ),
-              child: Icon(icon, size: 36, color: AppColors.charcoal),
+              child: Icon(icon, size: 36, color: AppColors.text),
             ),
             const SizedBox(height: 16),
             Text(

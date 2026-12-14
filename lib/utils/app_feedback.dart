@@ -3,27 +3,36 @@ import 'package:material_ui/material_ui.dart';
 import '../theme/app_theme.dart';
 
 void showAppSnack(BuildContext context, String message) {
-  if (!context.mounted) return;
+  // Capture messenger immediately — never look it up after notifyListeners /
+  // route rebuilds (avoids InheritedElement ancestor assertions).
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
-  messenger.clearSnackBars();
-  messenger.showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: AppColors.charcoal,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 88),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(AppRadii.md),
-      ),
-      content: Text(
-        message,
-        style: const TextStyle(
-          color: AppColors.lime,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    ),
-  );
+  final text = message;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    try {
+      messenger
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            behavior: SnackBarBehavior.floating,
+            backgroundColor: AppColors.charcoal,
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 88),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+            ),
+            content: Text(
+              text,
+              style: const TextStyle(
+                color: AppColors.lime,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        );
+    } catch (_) {
+      // Messenger may have been disposed with its route.
+    }
+  });
 }
 
 Future<void> showAppSheet({
@@ -96,7 +105,7 @@ Future<void> showAppSheet({
                       },
                       style: OutlinedButton.styleFrom(
                         foregroundColor: AppColors.charcoal,
-                        side: const BorderSide(color: AppColors.softGray),
+                        side: BorderSide(color: AppColors.softGray),
                         padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(AppRadii.md),

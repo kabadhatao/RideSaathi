@@ -558,6 +558,74 @@ class CommunityPool {
     required this.iconKey,
     this.womenOnly = false,
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'label': label,
+        'subtitle': subtitle,
+        'iconKey': iconKey,
+        'womenOnly': womenOnly,
+      };
+
+  factory CommunityPool.fromJson(Map<String, dynamic> json) {
+    return CommunityPool(
+      id: (json['id'] as String?) ?? '',
+      label: (json['label'] as String?) ?? '',
+      subtitle: (json['subtitle'] as String?) ?? '',
+      iconKey: (json['iconKey'] as String?) ?? 'business',
+      womenOnly: json['womenOnly'] as bool? ?? false,
+    );
+  }
+}
+
+class AdminSupportTicket {
+  final String id;
+  final String title;
+  final String body;
+  final String kind; // support | sos
+  final DateTime createdAt;
+  final bool resolved;
+
+  const AdminSupportTicket({
+    required this.id,
+    required this.title,
+    required this.body,
+    required this.kind,
+    required this.createdAt,
+    this.resolved = false,
+  });
+
+  AdminSupportTicket copyWith({bool? resolved}) {
+    return AdminSupportTicket(
+      id: id,
+      title: title,
+      body: body,
+      kind: kind,
+      createdAt: createdAt,
+      resolved: resolved ?? this.resolved,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'body': body,
+        'kind': kind,
+        'createdAt': createdAt.toIso8601String(),
+        'resolved': resolved,
+      };
+
+  factory AdminSupportTicket.fromJson(Map<String, dynamic> json) {
+    return AdminSupportTicket(
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '',
+      body: (json['body'] as String?) ?? '',
+      kind: (json['kind'] as String?) ?? 'support',
+      createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
+          DateTime.now(),
+      resolved: json['resolved'] as bool? ?? false,
+    );
+  }
 }
 
 class CommuteBuddy {
@@ -713,6 +781,7 @@ class FuelVoucher {
   final int pointsSpent;
   final int valueInr;
   final DateTime createdAt;
+  final bool fulfilled;
 
   const FuelVoucher({
     required this.id,
@@ -721,7 +790,20 @@ class FuelVoucher {
     required this.pointsSpent,
     required this.valueInr,
     required this.createdAt,
+    this.fulfilled = false,
   });
+
+  FuelVoucher copyWith({bool? fulfilled}) {
+    return FuelVoucher(
+      id: id,
+      brand: brand,
+      code: code,
+      pointsSpent: pointsSpent,
+      valueInr: valueInr,
+      createdAt: createdAt,
+      fulfilled: fulfilled ?? this.fulfilled,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
         'id': id,
@@ -730,6 +812,7 @@ class FuelVoucher {
         'pointsSpent': pointsSpent,
         'valueInr': valueInr,
         'createdAt': createdAt.toIso8601String(),
+        'fulfilled': fulfilled,
       };
 
   factory FuelVoucher.fromJson(Map<String, dynamic> json) {
@@ -741,6 +824,7 @@ class FuelVoucher {
       valueInr: (json['valueInr'] as num?)?.toInt() ?? 0,
       createdAt: DateTime.tryParse(json['createdAt'] as String? ?? '') ??
           DateTime.now(),
+      fulfilled: json['fulfilled'] as bool? ?? false,
     );
   }
 }

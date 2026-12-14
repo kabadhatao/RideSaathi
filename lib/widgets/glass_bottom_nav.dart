@@ -21,6 +21,7 @@ class GlassBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final bottom = MediaQuery.paddingOf(context).bottom;
     final unread = context.watch<AppState>().unreadInboxCount;
+    final dark = AppColors.isDark;
 
     return Padding(
       padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + bottom),
@@ -34,7 +35,9 @@ class GlassBottomNav extends StatelessWidget {
               color: AppColors.glass,
               borderRadius: BorderRadius.circular(28),
               border: Border.all(
-                color: Colors.white.withValues(alpha: 0.65),
+                color: dark
+                    ? AppColors.softGray
+                    : Colors.white.withValues(alpha: 0.65),
               ),
               boxShadow: AppShadows.lift,
             ),
@@ -105,7 +108,9 @@ class _NavItem extends StatelessWidget {
           child: InkWell(
             onTap: onTap,
             borderRadius: BorderRadius.circular(18),
-            splashColor: AppColors.lime.withValues(alpha: 0.2),
+            splashFactory: NoSplash.splashFactory,
+            splashColor: Colors.transparent,
+            highlightColor: AppColors.lime.withValues(alpha: 0.12),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 220),
               curve: Curves.easeOutCubic,

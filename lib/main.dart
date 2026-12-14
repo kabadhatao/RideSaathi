@@ -8,22 +8,31 @@ import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.dark,
-      systemNavigationBarColor: AppColors.background,
-      systemNavigationBarIconBrightness: Brightness.dark,
-    ),
-  );
 
   final appState = AppState();
   await Future.wait([
     appState.loadGarageVehicles(),
     appState.loadProfileData(),
+    appState.loadAdminSettings(),
   ]);
+  AppColors.bind(appState.darkMode ? Brightness.dark : Brightness.light);
+  _applySystemUi(appState.darkMode);
 
   runApp(VibeRideApp(appState: appState));
+}
+
+void _applySystemUi(bool dark) {
+  SystemChrome.setSystemUIOverlayStyle(
+    SystemUiOverlayStyle(
+      statusBarColor: Colors.transparent,
+      statusBarIconBrightness: dark ? Brightness.light : Brightness.dark,
+      statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+      systemNavigationBarColor:
+          dark ? const Color(0xFF0B1120) : AppColors.background,
+      systemNavigationBarIconBrightness:
+          dark ? Brightness.light : Brightness.dark,
+    ),
+  );
 }
 
 class VibeRideApp extends StatelessWidget {
@@ -37,23 +46,18 @@ class VibeRideApp extends StatelessWidget {
       value: appState,
       child: Consumer<AppState>(
         builder: (context, state, _) {
+          final dark = state.darkMode;
+          AppColors.bind(dark ? Brightness.dark : Brightness.light);
+          _applySystemUi(dark);
+
           return MaterialApp(
             title: 'RideSaathi',
             debugShowCheckedModeBanner: false,
             theme: AppTheme.light,
-            darkTheme: ThemeData(
-              useMaterial3: true,
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: AppColors.lime,
-                brightness: Brightness.dark,
-                primary: AppColors.lime,
-                secondary: AppColors.lime,
-              ),
-              scaffoldBackgroundColor: const Color(0xFF0B1220),
-            ),
-            themeMode:
-                state.darkMode ? ThemeMode.dark : ThemeMode.light,
+            darkTheme: AppTheme.dark,
+            themeMode: dark ? ThemeMode.dark : ThemeMode.light,
+            // Avoid mid-animation ink/splash GlobalKey collisions on theme flip.
+            themeAnimationDuration: Duration.zero,
             home: const ShellScreen(),
           );
         },

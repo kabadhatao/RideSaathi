@@ -206,16 +206,16 @@ class _HomeScreenState extends State<HomeScreen>
     return Scaffold(
       backgroundColor: AppColors.background,
       body: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
             colors: [
               AppColors.backgroundWarm,
               AppColors.background,
-              Color(0xFFEEF0F6),
+              AppColors.scaffoldGlow,
             ],
-            stops: [0.0, 0.35, 1.0],
+            stops: const [0.0, 0.35, 1.0],
           ),
         ),
         child: SafeArea(
@@ -239,6 +239,7 @@ class _HomeScreenState extends State<HomeScreen>
                           .animate()
                           .fadeIn(duration: 420.ms)
                           .slideY(begin: -0.12, curve: Curves.easeOutCubic),
+                      const _AdminBroadcastBanner(),
                       const SizedBox(height: AppSpacing.md),
                       Transform.translate(
                         offset: Offset(0, -heroOffset * 0.2),
@@ -338,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen>
                           label: const Text('Post a Ride Request'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: AppColors.charcoal,
-                            side: const BorderSide(color: AppColors.softGray),
+                            side: BorderSide(color: AppColors.softGray),
                             padding: const EdgeInsets.symmetric(vertical: 14),
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(16),
@@ -743,7 +744,7 @@ class _CommuteChip extends StatelessWidget {
                   color: AppColors.lime.withValues(alpha: 0.25),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 18, color: AppColors.charcoal),
+                child: Icon(icon, size: 18, color: AppColors.text),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -894,10 +895,10 @@ class _CommunityPoolsRow extends StatelessWidget {
           height: 42,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
-            itemCount: AppState.communityPools.length,
+            itemCount: context.watch<AppState>().communityPools.length,
             separatorBuilder: (context, index) => const SizedBox(width: 8),
             itemBuilder: (context, i) {
-              final pool = AppState.communityPools[i];
+              final pool = context.read<AppState>().communityPools[i];
               final isOn = selected == pool.id;
               return Material(
                 color: isOn ? AppColors.lime : AppColors.card,
@@ -1363,7 +1364,7 @@ class _IconAction extends StatelessWidget {
         child: SizedBox(
           width: 36,
           height: 36,
-          child: Icon(icon, size: 20, color: AppColors.charcoal),
+          child: Icon(icon, size: 20, color: AppColors.text),
         ),
       ),
     );
@@ -1398,7 +1399,7 @@ class _MiniIconButton extends StatelessWidget {
               borderRadius: BorderRadius.circular(8),
               border: Border.all(color: AppColors.softGray),
             ),
-            child: Icon(icon, size: 16, color: AppColors.charcoal),
+            child: Icon(icon, size: 16, color: AppColors.text),
           ),
         ),
       ),
@@ -1708,6 +1709,66 @@ class _BounceButtonState extends State<_BounceButton> {
           duration: const Duration(milliseconds: 120),
           curve: Curves.easeOutBack,
           child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
+
+class _AdminBroadcastBanner extends StatelessWidget {
+  const _AdminBroadcastBanner();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final show = state.isBroadcastEnabled &&
+        state.broadcastMessage.trim().isNotEmpty;
+    if (!show) return const SizedBox.shrink();
+
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.sm),
+      child: Material(
+        color: AppColors.charcoal,
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.lg),
+            border: Border.all(color: AppColors.lime.withValues(alpha: 0.55)),
+          ),
+          child: Row(
+            children: [
+              const Icon(
+                Icons.campaign_rounded,
+                color: AppColors.lime,
+                size: 20,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  state.broadcastMessage,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: AppColors.lime,
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+              ),
+              IconButton(
+                onPressed: () {
+                  if (!context.mounted) return;
+                  context.read<AppState>().dismissBroadcast();
+                },
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: AppColors.lime,
+                  size: 18,
+                ),
+                visualDensity: VisualDensity.compact,
+              ),
+            ],
+          ),
         ),
       ),
     );

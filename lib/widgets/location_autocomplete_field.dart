@@ -342,7 +342,7 @@ class _SuggestionCard extends StatelessWidget {
             (s) => ListTile(
               dense: true,
               tileColor: AppColors.card,
-              leading: const Icon(
+              leading: Icon(
                 Icons.location_on_outlined,
                 color: AppColors.muted,
               ),

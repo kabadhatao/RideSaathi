@@ -421,7 +421,7 @@ class _ChipButton extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Row(
             children: [
-              Icon(icon, size: 16, color: AppColors.charcoal),
+              Icon(icon, size: 16, color: AppColors.text),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(

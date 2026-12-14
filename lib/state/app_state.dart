@@ -10,6 +10,7 @@ import 'package:uuid/uuid.dart';
 
 import '../data/mock_rides.dart';
 import '../models/ride_model.dart';
+import '../theme/app_theme.dart';
 
 class AppState extends ChangeNotifier {
   AppState() {
@@ -17,7 +18,9 @@ class AppState extends ChangeNotifier {
     _seedInbox();
     _seedDemoBooking();
     _seedRideRequests();
+    _seedAdminTickets();
     _loadProfileImage();
+    loadAdminSettings();
   }
 
   static const _profileImageKey = 'profileImagePath';
@@ -32,6 +35,7 @@ class AppState extends ChangeNotifier {
   static const _profileDataKey = 'profile_social_data';
   static const _vibePrefsKey = 'my_vibe_preferences';
   static const _accountSettingsKey = 'account_settings_v1';
+  static const _adminSettingsKey = 'admin_command_center_v1';
 
   static const _defaultUserName = 'Rahul';
   static const _defaultUserBio =
@@ -171,6 +175,7 @@ class AppState extends ChangeNotifier {
   bool autoShareLiveTrip = true;
   bool darkMode = false;
   String referralCode = 'SAATHI100';
+  int referralRewardInr = 100;
   String appLanguage = 'English (India)';
   bool notifyPush = true;
   bool notifyEmail = true;
@@ -178,6 +183,15 @@ class AppState extends ChangeNotifier {
   final List<SosContact> _sosContacts = [];
   final List<PaymentMethod> _paymentMethods = [];
   final List<FuelVoucher> _fuelVouchers = [];
+
+  // Admin Command Center
+  String adminPin = '2026';
+  final Set<String> _boostedRideIds = {};
+  final Set<String> _boostedRequestIds = {};
+  bool broadcastEnabled = false;
+  String broadcastMessage = '';
+  final List<AdminSupportTicket> _adminTickets = [];
+
 
   // Wallet
   int walletBalanceInr = 500;
@@ -195,33 +209,52 @@ class AppState extends ChangeNotifier {
     return 'New Leaf';
   }
 
-  static const communityPools = [
-    CommunityPool(
-      id: 'it_park',
-      label: 'IT Park',
-      subtitle: 'Noida · Gurgaon tech hubs',
-      iconKey: 'business',
-    ),
-    CommunityPool(
-      id: 'campus',
-      label: 'College Campus',
-      subtitle: 'DU · IIT · private unis',
-      iconKey: 'school',
-    ),
-    CommunityPool(
-      id: 'pink',
-      label: 'Women-Only Pink Pool',
-      subtitle: 'Verified women drivers',
-      iconKey: 'favorite',
-      womenOnly: true,
-    ),
-    CommunityPool(
-      id: 'eco',
-      label: 'Green Corridor',
-      subtitle: 'EV & high eco score',
-      iconKey: 'park',
-    ),
-  ];
+  static List<CommunityPool> get _defaultCommunityPools => const [
+        CommunityPool(
+          id: 'it_park',
+          label: 'IT Park',
+          subtitle: 'Noida · Gurgaon tech hubs',
+          iconKey: 'business',
+        ),
+        CommunityPool(
+          id: 'campus',
+          label: 'College Campus',
+          subtitle: 'DU · IIT · private unis',
+          iconKey: 'school',
+        ),
+        CommunityPool(
+          id: 'cyber_hub',
+          label: 'Cyber Hub',
+          subtitle: 'Gurugram · DLF Phase 2',
+          iconKey: 'business',
+        ),
+        CommunityPool(
+          id: 'du_north',
+          label: 'DU North Campus',
+          subtitle: 'Delhi University · North',
+          iconKey: 'school',
+        ),
+        CommunityPool(
+          id: 'pink',
+          label: 'Women-Only Pink Pool',
+          subtitle: 'Verified women drivers',
+          iconKey: 'favorite',
+          womenOnly: true,
+        ),
+        CommunityPool(
+          id: 'eco',
+          label: 'Green Corridor',
+          subtitle: 'EV & high eco score',
+          iconKey: 'park',
+        ),
+      ];
+
+  final List<CommunityPool> _communityPools = List<CommunityPool>.from(
+    _defaultCommunityPools,
+  );
+
+  List<CommunityPool> get communityPools =>
+      List.unmodifiable(_communityPools);
 
   bool get hasVehicle =>
       _garage.isNotEmpty ||
@@ -251,7 +284,7 @@ class AppState extends ChangeNotifier {
       .toList(growable: false);
 
   String get inviteShareMessage =>
-      'Join me on RideSaathi for zero-commission car & bike pooling! Use code $referralCode for ₹100 wallet credit.';
+      'Join me on RideSaathi for zero-commission car & bike pooling! Use code $referralCode for ₹$referralRewardInr wallet credit.';
   List<CommuteBuddy> get commuteBuddies => List.unmodifiable(_commuteBuddies);
   Set<String> get favoriteDriverIds => Set.unmodifiable(_favoriteDriverIds);
 
@@ -610,7 +643,9 @@ class AppState extends ChangeNotifier {
   }
 
   void setDarkMode(bool v) {
+    if (darkMode == v) return;
     darkMode = v;
+    AppColors.bind(v ? Brightness.dark : Brightness.light);
     _saveAccountSettings();
     notifyListeners();
   }
@@ -1783,6 +1818,330 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+
+  // ── Admin Command Center ─────────────────────────────────────────────────
+
+  Set<String> get boostedRideIds => Set.unmodifiable(_boostedRideIds);
+  Set<String> get boostedRequestIds => Set.unmodifiable(_boostedRequestIds);
+  List<AdminSupportTicket> get adminTickets =>
+      List.unmodifiable(_adminTickets);
+
+  int get adminActiveRideCount =>
+      _rides.where((r) => r.departureTime.isAfter(DateTime.now())).length;
+
+  int get adminActiveCarRides => _rides
+      .where((r) =>
+          r.departureTime.isAfter(DateTime.now()) &&
+          r.vehicleType.toLowerCase() == 'car')
+      .length;
+
+  int get adminActiveBikeRides => _rides
+      .where((r) =>
+          r.departureTime.isAfter(DateTime.now()) &&
+          r.vehicleType.toLowerCase() == 'bike')
+      .length;
+
+  int get adminOpenRequestCount =>
+      _rideRequests.where((r) => r.isActive).length;
+
+  int get adminPendingKycCount =>
+      [
+        verifiedGovtId,
+        verifiedWorkEmail,
+        verifiedPhoneSelfie,
+        verifiedRc,
+      ].where((v) => !v).length;
+
+  bool isRideBoosted(String id) => _boostedRideIds.contains(id);
+  bool isRequestBoosted(String id) => _boostedRequestIds.contains(id);
+
+  bool verifyAdminPin(String pin) => pin.trim() == adminPin;
+
+  void setAdminPin(String pin) {
+    final next = pin.trim();
+    if (next.length < 4) return;
+    adminPin = next;
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void setReferralCode(String code) {
+    final next = code.trim().toUpperCase();
+    if (next.isEmpty) return;
+    referralCode = next;
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void setReferralRewardInr(int amount) {
+    referralRewardInr = amount.clamp(0, 5000);
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void toggleRideBoost(String rideId) {
+    if (_boostedRideIds.contains(rideId)) {
+      _boostedRideIds.remove(rideId);
+    } else {
+      _boostedRideIds.add(rideId);
+    }
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void toggleRequestBoost(String requestId) {
+    if (_boostedRequestIds.contains(requestId)) {
+      _boostedRequestIds.remove(requestId);
+    } else {
+      _boostedRequestIds.add(requestId);
+    }
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void adminRemoveRide(String rideId) {
+    cancelPublishedRide(rideId);
+    _rides.removeWhere((r) => r.id == rideId);
+    _boostedRideIds.remove(rideId);
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void adminCancelRideRequest(String id) {
+    cancelRideRequest(id);
+    _boostedRequestIds.remove(id);
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void adminSetVerification({
+    bool? govtId,
+    bool? workEmail,
+    bool? phoneSelfie,
+    bool? rc,
+  }) {
+    if (govtId == false) {
+      verifiedGovtId = false;
+      govtIdMaskedRef = null;
+      govtIdKind = null;
+    } else if (govtId == true) {
+      verifiedGovtId = true;
+      govtIdMaskedRef ??= 'XXXX-XXXX-2026';
+      govtIdKind ??= 'aadhaar';
+    }
+    if (workEmail == false) {
+      verifiedWorkEmail = false;
+      verifiedWorkEmailAddress = null;
+    } else if (workEmail == true) {
+      verifiedWorkEmail = true;
+      verifiedWorkEmailAddress ??= 'admin.approved@ridesaathi.app';
+    }
+    if (phoneSelfie == false) {
+      verifiedPhoneSelfie = false;
+      verifiedPhoneMasked = null;
+    } else if (phoneSelfie == true) {
+      verifiedPhoneSelfie = true;
+      verifiedPhoneMasked ??= '+91 XXXXX 2026';
+    }
+    if (rc == false) {
+      verifiedRc = false;
+      rcPlateMasked = null;
+    } else if (rc == true) {
+      verifiedRc = true;
+      rcPlateMasked ??= 'DL · XXXX';
+    }
+    _saveVerificationFlags();
+    notifyListeners();
+  }
+
+  void addOfficialCommunity({
+    required String label,
+    String subtitle = 'Admin verified community',
+    String iconKey = 'business',
+    bool womenOnly = false,
+  }) {
+    final name = label.trim();
+    if (name.isEmpty) return;
+    if (_communityPools.any((c) => c.label.toLowerCase() == name.toLowerCase())) {
+      return;
+    }
+    _communityPools.add(
+      CommunityPool(
+        id: 'admin_${_uuid.v4().substring(0, 6)}',
+        label: name,
+        subtitle: subtitle.trim().isEmpty ? 'Admin verified community' : subtitle.trim(),
+        iconKey: iconKey,
+        womenOnly: womenOnly,
+      ),
+    );
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void removeOfficialCommunity(String idOrLabel) {
+    final key = idOrLabel.trim().toLowerCase();
+    _communityPools.removeWhere(
+      (c) => c.id.toLowerCase() == key || c.label.toLowerCase() == key,
+    );
+    if (_communityPools.isEmpty) {
+      _communityPools.addAll(_defaultCommunityPools);
+    }
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  bool get isBroadcastEnabled => broadcastEnabled;
+
+  static const defaultBroadcastMessage =
+      'Zero-commission weekend offer active!';
+
+  void setBroadcast({required bool enabled, String? message}) {
+    if (message != null) {
+      final trimmed = message.trim();
+      if (trimmed.isNotEmpty) {
+        broadcastMessage = trimmed;
+      }
+    }
+    if (enabled && broadcastMessage.trim().isEmpty) {
+      broadcastMessage = defaultBroadcastMessage;
+    }
+    broadcastEnabled = enabled && broadcastMessage.trim().isNotEmpty;
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void dismissBroadcast() {
+    if (!broadcastEnabled) return;
+    broadcastEnabled = false;
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void markFuelVoucherFulfilled(String id) {
+    final i = _fuelVouchers.indexWhere((v) => v.id == id);
+    if (i < 0) return;
+    _fuelVouchers[i] = _fuelVouchers[i].copyWith(fulfilled: true);
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  void markAdminTicketResolved(String id) {
+    final i = _adminTickets.indexWhere((t) => t.id == id);
+    if (i < 0) return;
+    _adminTickets[i] = _adminTickets[i].copyWith(resolved: true);
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
+  void _seedAdminTickets() {
+    if (_adminTickets.isNotEmpty) return;
+    final now = DateTime.now();
+    _adminTickets.addAll([
+      AdminSupportTicket(
+        id: 'tix_01',
+        title: 'Payment stuck · Instant Book',
+        body: 'User reports wallet debit without boarding pass.',
+        kind: 'support',
+        createdAt: now.subtract(const Duration(hours: 5)),
+      ),
+      AdminSupportTicket(
+        id: 'tix_02',
+        title: 'SOS ping · Delhi NCR',
+        body: 'Demo SOS from passenger on Noida → Delhi route.',
+        kind: 'sos',
+        createdAt: now.subtract(const Duration(hours: 1)),
+      ),
+      AdminSupportTicket(
+        id: 'tix_03',
+        title: 'KYC review request',
+        body: 'Govt ID OCR mismatch — needs manual check.',
+        kind: 'support',
+        createdAt: now.subtract(const Duration(days: 1)),
+      ),
+    ]);
+  }
+
+  Future<void> loadAdminSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_adminSettingsKey);
+      if (raw == null || raw.isEmpty) {
+        _saveAdminSettings();
+        return;
+      }
+      final map = jsonDecode(raw);
+      if (map is! Map) return;
+      adminPin = (map['adminPin'] as String?)?.trim().isNotEmpty == true
+          ? (map['adminPin'] as String).trim()
+          : '2026';
+      referralCode = (map['referralCode'] as String?)?.trim().isNotEmpty == true
+          ? (map['referralCode'] as String).trim().toUpperCase()
+          : referralCode;
+      referralRewardInr =
+          (map['referralRewardInr'] as num?)?.toInt() ?? referralRewardInr;
+      broadcastEnabled = map['broadcastEnabled'] as bool? ?? false;
+      broadcastMessage = (map['broadcastMessage'] as String?) ?? '';
+      _boostedRideIds
+        ..clear()
+        ..addAll(
+          ((map['boostedRideIds'] as List?) ?? const [])
+              .whereType<String>()
+              .where((e) => e.isNotEmpty),
+        );
+      _boostedRequestIds
+        ..clear()
+        ..addAll(
+          ((map['boostedRequestIds'] as List?) ?? const [])
+              .whereType<String>()
+              .where((e) => e.isNotEmpty),
+        );
+      final pools = ((map['communityPools'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => CommunityPool.fromJson(Map<String, dynamic>.from(e)))
+          .where((c) => c.label.isNotEmpty)
+          .toList();
+      if (pools.isNotEmpty) {
+        _communityPools
+          ..clear()
+          ..addAll(pools);
+      }
+      final tickets = ((map['adminTickets'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => AdminSupportTicket.fromJson(Map<String, dynamic>.from(e)))
+          .where((t) => t.id.isNotEmpty)
+          .toList();
+      if (tickets.isNotEmpty) {
+        _adminTickets
+          ..clear()
+          ..addAll(tickets);
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveAdminSettings() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _adminSettingsKey,
+        jsonEncode({
+          'adminPin': adminPin,
+          'referralCode': referralCode,
+          'referralRewardInr': referralRewardInr,
+          'broadcastEnabled': broadcastEnabled,
+          'broadcastMessage': broadcastMessage,
+          'boostedRideIds': _boostedRideIds.toList(growable: false),
+          'boostedRequestIds': _boostedRequestIds.toList(growable: false),
+          'communityPools':
+              _communityPools.map((c) => c.toJson()).toList(growable: false),
+          'adminTickets':
+              _adminTickets.map((t) => t.toJson()).toList(growable: false),
+        }),
+      );
+    } catch (_) {}
+  }
+
+
   Future<void> loadAccountSettings() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -1808,6 +2167,7 @@ class AppState extends ChangeNotifier {
       womenOnlyDefault = map['womenOnlyDefault'] as bool? ?? false;
       autoShareLiveTrip = map['autoShareLiveTrip'] as bool? ?? true;
       darkMode = map['darkMode'] as bool? ?? false;
+      AppColors.bind(darkMode ? Brightness.dark : Brightness.light);
       appLanguage = (map['appLanguage'] as String?) ?? 'English (India)';
       notifyPush = map['notifyPush'] as bool? ?? true;
       notifyEmail = map['notifyEmail'] as bool? ?? true;
