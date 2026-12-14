@@ -26,7 +26,7 @@ class RideModel {
   final String driverNote;
   final List<Review> reviews;
   final bool publishedByMe;
-  /// 'car' | 'bike' | 'cab'
+  /// 'car' | 'bike' | 'ev'
   final String vehicleType;
   final bool helmetProvided;
   /// Route match percentage (0–100)
@@ -45,7 +45,7 @@ class RideModel {
   final String luggageSize;
   final bool dlRcVerified;
   final String? communityPool;
-  /// 'commute' | 'intercity'
+  /// 'commute' | 'onetime'
   final String tripMode;
 
   const RideModel({
@@ -89,12 +89,12 @@ class RideModel {
     this.luggageSize = 'M',
     this.dlRcVerified = true,
     this.communityPool,
-    this.tripMode = 'intercity',
+    this.tripMode = 'onetime',
   });
 
   bool get isBike => vehicleType == 'bike';
-  bool get isCab => vehicleType == 'cab';
-  bool get isCar => vehicleType == 'car' || vehicleType == 'cab';
+  bool get isEv => vehicleType == 'ev';
+  bool get isCar => vehicleType == 'car' || vehicleType == 'ev';
 
   /// Fare shown as ₹ (Points) — 1 point ≈ ₹1 mock.
   int get pricePoints => priceInr;

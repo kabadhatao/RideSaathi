@@ -94,7 +94,7 @@ class _ResultsScreenState extends State<ResultsScreen> {
     final kindLabel = switch (appState.vehicleFilter) {
       'bike' => 'bikes',
       'car' => 'cars',
-      'cab' => 'cab-shares',
+      'ev' => 'EVs',
       _ => 'rides',
     };
 
@@ -394,8 +394,8 @@ class _RideCard extends StatelessWidget {
                       child: Icon(
                         ride.isBike
                             ? Icons.two_wheeler_rounded
-                            : ride.isCab
-                                ? Icons.local_taxi_rounded
+                            : ride.isEv
+                                ? Icons.electric_car_rounded
                                 : Icons.directions_car_filled_rounded,
                         size: 12,
                         color: AppColors.lime,

@@ -1211,7 +1211,7 @@ class _VerificationHub extends StatelessWidget {
 
     return _BentoBlock(
       title: 'Verification Hub',
-      subtitle: '${s.verificationCount}/4 unlocked · Orahi trust stack',
+      subtitle: '${s.verificationCount}/4 unlocked · RideSaathi trust stack',
       child: Column(
         children: [
           for (var i = 0; i < items.length; i++) ...[
@@ -1412,7 +1412,7 @@ class _VibeChipsSection extends StatelessWidget {
     final state = context.watch<AppState>();
     return _BentoBlock(
       title: 'My Vibe',
-      subtitle: 'Travel preferences · BlaBlaCar style',
+      subtitle: 'Travel preferences · cabin vibe',
       trailing: TextButton(
         onPressed: () => onAction('Edit travel preferences'),
         child: const Text('Edit'),
@@ -1489,7 +1489,7 @@ class _BuddiesCommunitiesReviews extends StatelessWidget {
         const SizedBox(height: AppSpacing.md),
         _BentoBlock(
           title: 'Communities',
-          subtitle: 'Orahi · sRide · Pooltoo',
+          subtitle: 'Verified Office & Campus Circles',
           child: Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -1791,7 +1791,7 @@ class _SafetyHub extends StatelessWidget {
     final s = context.watch<AppState>();
     return _BentoBlock(
       title: 'Safety & Privacy',
-      subtitle: 'sRide · Togopool · Quick Ride',
+      subtitle: 'SOS · Masked calls · Women-only',
       child: Column(
         children: [
           ListTile(

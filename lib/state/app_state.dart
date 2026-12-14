@@ -47,9 +47,9 @@ class AppState extends ChangeNotifier {
   String? searchTo;
   DateTime? searchDate;
   int searchPassengers = 1;
-  /// 'all' | 'car' | 'bike' | 'cab'
+  /// 'all' | 'car' | 'bike' | 'ev'
   String vehicleFilter = 'all';
-  /// 'commute' | 'intercity'
+  /// 'commute' | 'onetime'
   String tripMode = 'commute';
   String? communityFilter;
   bool autoMatchEnabled = false;
@@ -380,7 +380,7 @@ class AppState extends ChangeNotifier {
     if (filter != 'all' &&
         filter != 'car' &&
         filter != 'bike' &&
-        filter != 'cab') {
+        filter != 'ev') {
       return;
     }
     if (vehicleFilter == filter) return;
@@ -389,7 +389,7 @@ class AppState extends ChangeNotifier {
   }
 
   void setTripMode(String mode) {
-    if (mode != 'commute' && mode != 'intercity') return;
+    if (mode != 'commute' && mode != 'onetime') return;
     if (tripMode == mode) return;
     tripMode = mode;
     notifyListeners();
@@ -606,7 +606,7 @@ class AppState extends ChangeNotifier {
       final typeOk = typeFilter == 'all' || ride.vehicleType == typeFilter;
       final modeOk = ride.tripMode == modeFilter ||
           (modeFilter == 'commute' && ride.distanceKm <= 80) ||
-          (modeFilter == 'intercity' && ride.distanceKm > 80);
+          (modeFilter == 'onetime' && ride.distanceKm > 80);
       final communityOk = pool == null ||
           pool.isEmpty ||
           ride.communityPool == pool ||
@@ -797,7 +797,7 @@ class AppState extends ChangeNotifier {
     final isBike = vehicleType == 'bike';
     final seats = isBike ? 1 : seatsTotal;
     final dist = distanceKm ?? (priceInr * (isBike ? 0.35 : 0.55)).roundToDouble();
-    final mode = dist <= 80 ? 'commute' : 'intercity';
+    final mode = dist <= 80 ? 'commute' : 'onetime';
     final ride = RideModel(
       id: 'ride_${_uuid.v4().substring(0, 6)}',
       driverName: 'You',
@@ -823,7 +823,7 @@ class AppState extends ChangeNotifier {
       distanceKm: dist,
       driverNote: driverNote,
       publishedByMe: true,
-      vehicleType: isBike ? 'bike' : (vehicleType == 'cab' ? 'cab' : 'car'),
+      vehicleType: isBike ? 'bike' : (vehicleType == 'ev' ? 'ev' : 'car'),
       helmetProvided: isBike && helmetProvided,
       matchPercent: 100,
       walkingDistanceM: 0,

@@ -753,10 +753,10 @@ class _TripModeToggle extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: _SegTile(
-            label: 'Intercity',
-            icon: Icons.alt_route_rounded,
-            selected: value == 'intercity',
-            onTap: () => onChanged('intercity'),
+            label: 'One-Time',
+            icon: Icons.trip_origin_rounded,
+            selected: value == 'onetime',
+            onTap: () => onChanged('onetime'),
           ),
         ),
       ],
@@ -907,7 +907,7 @@ class _VehicleTypeToggle extends StatelessWidget {
     ('all', 'All', Icons.apps_rounded),
     ('car', 'Car', Icons.directions_car_filled_rounded),
     ('bike', 'Bike', Icons.two_wheeler_rounded),
-    ('cab', 'Cab', Icons.local_taxi_rounded),
+    ('ev', 'EV', Icons.electric_car_rounded),
   ];
 
   @override

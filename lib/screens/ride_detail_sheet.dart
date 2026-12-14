@@ -223,7 +223,9 @@ class _RideDetailSheetState extends State<RideDetailSheet> {
                             child: Icon(
                               ride.isBike
                                   ? Icons.two_wheeler_rounded
-                                  : Icons.directions_car_filled_rounded,
+                                  : ride.isEv
+                                      ? Icons.electric_car_rounded
+                                      : Icons.directions_car_filled_rounded,
                             ),
                           ),
                           const SizedBox(width: 12),
