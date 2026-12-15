@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:speech_to_text/speech_to_text.dart';
@@ -11,7 +9,7 @@ typedef VoiceTranscriptCallback = void Function(String text, bool isFinal);
 typedef VoiceCommandCallback = void Function(VoiceCommand command);
 typedef VoiceErrorCallback = void Function(String message);
 
-/// Speech + TTS session used by [AiVoiceMicFab]. Safe to dispose.
+/// Speech + TTS session used by mic widgets. Safe to dispose.
 class VoiceSession {
   VoiceSession({
     RideIntentParser? parser,
@@ -55,8 +53,9 @@ class VoiceSession {
 
   Future<void> startListening({
     required VoiceTranscriptCallback onTranscript,
-    required VoiceCommandCallback onCommand,
+    VoiceCommandCallback? onCommand,
     VoiceErrorCallback? onError,
+    bool parseRideIntents = true,
   }) async {
     if (_disposed) return;
     final ok = await ensureReady();
@@ -75,11 +74,13 @@ class VoiceSession {
         onTranscript(partialText, result.finalResult);
         if (result.finalResult) {
           listening = false;
-          final cmd = _parser.parse(
-            partialText,
-            allowExternal: allowExternal,
-          );
-          onCommand(cmd);
+          if (parseRideIntents && onCommand != null) {
+            final cmd = _parser.parse(
+              partialText,
+              allowExternal: allowExternal,
+            );
+            onCommand(cmd);
+          }
         }
       },
       listenOptions: SpeechListenOptions(

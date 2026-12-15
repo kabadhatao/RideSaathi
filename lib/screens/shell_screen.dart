@@ -37,12 +37,7 @@ class _ShellScreenState extends State<ShellScreen> {
       if (call.method == 'onOverlayTranscript') {
         final text = (call.arguments as Map?)?['text'] as String? ?? '';
         if (text.trim().isEmpty || !mounted) return null;
-        final cmd = const RideIntentParser().parse(text, allowExternal: true);
-        await RideSaathiVoiceHandler.handle(
-          context,
-          cmd,
-          fromOverlay: true,
-        );
+        await _handleOverlayTranscript(text);
       }
       return null;
     });
@@ -55,6 +50,51 @@ class _ShellScreenState extends State<ShellScreen> {
       if (!canDraw || !mounted) return;
       await FloatingVoiceBridge.startBubble();
     });
+  }
+
+  Future<void> _handleOverlayTranscript(String text) async {
+    // Prefer RideSaathi ride intents; route true external apps via automation.
+    final rideCmd = const RideIntentParser().parse(text, allowExternal: true);
+    if (rideCmd.intent == VoiceIntent.externalAction) {
+      await FloatingVoiceBridge.executeExternalCommand(
+        targetApp: rideCmd.externalApp,
+        action: 'search',
+        query: rideCmd.externalQuery ?? '',
+      );
+      return;
+    }
+    if (rideCmd.intent != VoiceIntent.unknown) {
+      if (!mounted) return;
+      await RideSaathiVoiceHandler.handle(
+        context,
+        rideCmd,
+        fromOverlay: true,
+      );
+      return;
+    }
+
+    final generic = await IntentParserService().parse(text);
+    if (generic.intent == VoiceCommandIntent.unknown) {
+      if (!mounted) return;
+      await RideSaathiVoiceHandler.handle(
+        context,
+        rideCmd,
+        fromOverlay: true,
+      );
+      return;
+    }
+
+    final q = generic.quantity == null || generic.quantity!.isEmpty
+        ? generic.query
+        : '${generic.quantity} ${generic.query}';
+    await FloatingVoiceBridge.executeExternalCommand(
+      targetApp: generic.targetApp ??
+          (generic.intent == VoiceCommandIntent.navigate ? 'maps' : null),
+      action: generic.intent == VoiceCommandIntent.openApp
+          ? 'open'
+          : generic.intent.name,
+      query: q,
+    );
   }
 
   @override

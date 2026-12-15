@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 
+import '../controllers/ai_voice_controller.dart';
 import '../models/voice_command.dart';
+import '../models/voice_command_model.dart';
 import '../services/voice_session.dart';
 
-/// Compact circular AI mic — header / inline field use (no bottom FAB).
+/// Compact circular AI mic — header / inline / Control Hub.
 ///
-/// Navy `#0F172A` + lime `#C6F432`. Copy with `voice_sdk/` into any Flutter app.
+/// **Plug-and-play (generic SDK):** pass [onSearch] / [onOrder] (and optional
+/// navigate/openApp). Uses [IntentParserService] under the hood.
+///
+/// **RideSaathi legacy:** pass [onCommandParsed] for ride-specific intents.
 class AiVoiceMicButton extends StatefulWidget {
   const AiVoiceMicButton({
     super.key,
-    required this.onCommandParsed,
+    this.onCommandParsed,
+    this.onSearch,
+    this.onOrder,
+    this.onNavigate,
+    this.onOpenApp,
+    this.onCommandModel,
+    this.controller,
     this.allowExternal = false,
     this.speakConfirmation = true,
     this.size = 46,
@@ -17,7 +28,20 @@ class AiVoiceMicButton extends StatefulWidget {
     this.showTranscriptChip = true,
   });
 
-  final ValueChanged<VoiceCommand> onCommandParsed;
+  /// Ride-specific callback (existing RideSaathi screens).
+  final ValueChanged<VoiceCommand>? onCommandParsed;
+
+  /// Generic in-app SDK callbacks.
+  final VoiceSearchCallback? onSearch;
+  final VoiceOrderCallback? onOrder;
+  final VoiceNavigateCallback? onNavigate;
+  final VoiceOpenAppCallback? onOpenApp;
+  final ValueChanged<VoiceCommandModel>? onCommandModel;
+
+  /// Optional shared controller (Control Hub). If null, a local one is created
+  /// when generic callbacks are provided.
+  final AiVoiceController? controller;
+
   final bool allowExternal;
   final bool speakConfirmation;
   final double size;
@@ -33,33 +57,106 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
   static const _navy = Color(0xFF0F172A);
   static const _lime = Color(0xFFC6F432);
 
-  late final VoiceSession _session;
+  VoiceSession? _rideSession;
+  AiVoiceController? _ownedController;
   late final AnimationController _pulse;
   String _overlay = '';
   bool _listening = false;
   bool _busy = false;
 
+  bool get _useGenericSdk =>
+      widget.onSearch != null ||
+      widget.onOrder != null ||
+      widget.onNavigate != null ||
+      widget.onOpenApp != null ||
+      widget.onCommandModel != null ||
+      widget.controller != null;
+
+  AiVoiceController? get _controller =>
+      widget.controller ?? _ownedController;
+
   @override
   void initState() {
     super.initState();
-    _session = VoiceSession(allowExternal: widget.allowExternal);
     _pulse = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1100),
     );
+    if (_useGenericSdk) {
+      if (widget.controller == null) {
+        _ownedController = AiVoiceController(
+          speakConfirmation: widget.speakConfirmation,
+        );
+      }
+      _wireController(_controller!);
+    } else {
+      _rideSession = VoiceSession(allowExternal: widget.allowExternal);
+    }
+  }
+
+  void _wireController(AiVoiceController c) {
+    c.speakConfirmation = widget.speakConfirmation;
+    if (widget.onSearch != null) c.onSearch = widget.onSearch;
+    if (widget.onOrder != null) c.onOrder = widget.onOrder;
+    if (widget.onNavigate != null) c.onNavigate = widget.onNavigate;
+    if (widget.onOpenApp != null) c.onOpenApp = widget.onOpenApp;
+    final priorOnCommand = c.onCommand;
+    c.onCommand = (cmd) {
+      priorOnCommand?.call(cmd);
+      widget.onCommandModel?.call(cmd);
+      if (!mounted) return;
+      setState(() {
+        _listening = false;
+        _overlay = cmd.speakableSummary;
+      });
+      _pulse.stop();
+      _pulse.reset();
+      Future<void>.delayed(const Duration(milliseconds: 1200), () {
+        if (mounted) setState(() => _overlay = '');
+      });
+    };
+    c.addListener(_onControllerTick);
+  }
+
+  void _onControllerTick() {
+    final c = _controller;
+    if (c == null || !mounted) return;
+    setState(() {
+      _listening = c.listening;
+      _overlay = c.transcript;
+    });
+    if (c.listening && !_pulse.isAnimating) {
+      _pulse.repeat(reverse: true);
+    }
+    if (!c.listening && _pulse.isAnimating) {
+      _pulse.stop();
+      _pulse.reset();
+    }
   }
 
   @override
   void dispose() {
     _pulse.dispose();
-    _session.dispose();
+    _controller?.removeListener(_onControllerTick);
+    _ownedController?.dispose();
+    _rideSession?.dispose();
     super.dispose();
   }
 
   Future<void> _toggle() async {
     if (_busy) return;
+    if (_useGenericSdk) {
+      final c = _controller!;
+      setState(() => _busy = true);
+      await c.toggleListen();
+      if (mounted) setState(() => _busy = false);
+      return;
+    }
+
+    // RideSaathi legacy path.
+    final session = _rideSession!;
     if (_listening) {
-      await _session.stopListening();
+      await session.stopListening();
       if (!mounted) return;
       setState(() {
         _listening = false;
@@ -75,7 +172,7 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
       _overlay = 'Listening…';
     });
 
-    await _session.startListening(
+    await session.startListening(
       onTranscript: (text, isFinal) {
         if (!mounted) return;
         setState(() => _overlay = text.isEmpty ? 'Listening…' : text);
@@ -90,9 +187,9 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
         _pulse.stop();
         _pulse.reset();
         if (widget.speakConfirmation) {
-          await _session.speak(cmd.speakableSummary);
+          await session.speak(cmd.speakableSummary);
         }
-        widget.onCommandParsed(cmd);
+        widget.onCommandParsed?.call(cmd);
         await Future<void>.delayed(const Duration(milliseconds: 1200));
         if (mounted) setState(() => _overlay = '');
       },
@@ -110,7 +207,7 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
 
     if (!mounted) return;
     setState(() {
-      _listening = _session.listening;
+      _listening = session.listening;
       _busy = false;
     });
     if (_listening) _pulse.repeat(reverse: true);
@@ -127,7 +224,7 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
       children: [
         if (widget.showTranscriptChip && _overlay.isNotEmpty)
           Container(
-            constraints: const BoxConstraints(maxWidth: 200),
+            constraints: const BoxConstraints(maxWidth: 220),
             margin: const EdgeInsets.only(bottom: 6),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
             decoration: BoxDecoration(
@@ -137,7 +234,7 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
             ),
             child: Text(
               _overlay,
-              maxLines: 2,
+              maxLines: 3,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: _lime,
@@ -152,8 +249,8 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
           child: GestureDetector(
             onTap: _toggle,
             child: SizedBox(
-              width: size + 8,
-              height: size + 8,
+              width: size + 10,
+              height: size + 10,
               child: Stack(
                 alignment: Alignment.center,
                 children: [
@@ -163,18 +260,18 @@ class _AiVoiceMicButtonState extends State<AiVoiceMicButton>
                       builder: (context, _) {
                         final t = _pulse.value;
                         return Container(
-                          width: size + t * 10,
-                          height: size + t * 10,
+                          width: size + t * 12,
+                          height: size + t * 12,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             border: Border.all(
-                              color: _lime.withValues(alpha: 0.5 - t * 0.3),
+                              color: _lime.withValues(alpha: 0.55 - t * 0.3),
                               width: 1.5,
                             ),
                             boxShadow: [
                               BoxShadow(
-                                color: _lime.withValues(alpha: 0.28 + t * 0.2),
-                                blurRadius: 8 + t * 10,
+                                color: _lime.withValues(alpha: 0.28 + t * 0.22),
+                                blurRadius: 8 + t * 12,
                                 spreadRadius: t,
                               ),
                             ],

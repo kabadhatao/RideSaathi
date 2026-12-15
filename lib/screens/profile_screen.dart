@@ -17,6 +17,7 @@ import '../widgets/rc_verification_sheet.dart';
 import '../widgets/selfie_verification_sheet.dart';
 import '../widgets/work_email_sheet.dart';
 import 'admin_panel_screen.dart';
+import 'voice_control_hub_screen.dart';
 import 'wallet_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -229,6 +230,13 @@ class _ProfileScreenState extends State<ProfileScreen>
         return;
       case 'Disable floating voice':
         _toggleFloatingVoice(false);
+        return;
+      case 'Open voice control hub':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const VoiceControlHubScreen(),
+          ),
+        );
         return;
       default:
         showAppSnack(context, action);
@@ -880,19 +888,27 @@ class _ProfileScreenState extends State<ProfileScreen>
                           ),
                     ),
                     const SizedBox(height: 12),
-                    ...contacts.map(
-                      (c) => ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.contact_emergency_rounded),
-                        title: Text(c.name),
-                        subtitle: Text(c.phone),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline_rounded),
-                          onPressed: () {
-                            state.removeSosContact(c.id);
-                            setModal(() {});
-                          },
-                        ),
+                    Material(
+                      type: MaterialType.transparency,
+                      child: Column(
+                        children: [
+                          for (final c in contacts)
+                            ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: const Icon(
+                                Icons.contact_emergency_rounded,
+                              ),
+                              title: Text(c.name),
+                              subtitle: Text(c.phone),
+                              trailing: IconButton(
+                                icon: const Icon(Icons.delete_outline_rounded),
+                                onPressed: () {
+                                  state.removeSosContact(c.id);
+                                  setModal(() {});
+                                },
+                              ),
+                            ),
+                        ],
                       ),
                     ),
                     TextField(
@@ -981,22 +997,28 @@ class _ProfileScreenState extends State<ProfileScreen>
                       ),
                 )
               else
-                ...alerts.map(
-                  (a) => ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('${a.fromCity} → ${a.toCity}'),
-                    subtitle: Text('${a.passengers} seat(s)'),
-                    trailing: IconButton(
-                      icon: const Icon(Icons.delete_outline_rounded),
-                      onPressed: () {
-                        appState.removeAlert(a.id);
-                        Navigator.of(ctx).pop();
-                        WidgetsBinding.instance.addPostFrameCallback((_) {
-                          if (!hostContext.mounted) return;
-                          showAppSnack(hostContext, 'Alert removed');
-                        });
-                      },
-                    ),
+                Material(
+                  type: MaterialType.transparency,
+                  child: Column(
+                    children: [
+                      for (final a in alerts)
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text('${a.fromCity} → ${a.toCity}'),
+                          subtitle: Text('${a.passengers} seat(s)'),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () {
+                              appState.removeAlert(a.id);
+                              Navigator.of(ctx).pop();
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!hostContext.mounted) return;
+                                showAppSnack(hostContext, 'Alert removed');
+                              });
+                            },
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               const SizedBox(height: 12),
@@ -2401,6 +2423,25 @@ class _PrefsSection extends StatelessWidget {
               onAction(v ? 'Enable floating voice' : 'Disable floating voice');
             },
           ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.hub_rounded, color: AppColors.muted),
+            title: Text(
+              'AI Voice Control Hub',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+            subtitle: const Text(
+              'Permissions · bubble · in-app SDK demo',
+            ),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+            onTap: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              onAction('Open voice control hub');
+            },
+          ),
         ],
       ),
     );
@@ -2464,7 +2505,12 @@ class _BentoBlock extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          child,
+          // ListTile/SwitchListTile ink paints on nearest Material; a colored
+          // Container ancestor hides it and throws a debug red-screen flash.
+          Material(
+            type: MaterialType.transparency,
+            child: child,
+          ),
         ],
       ),
     );

@@ -32,6 +32,8 @@ import kotlin.math.abs
 /**
  * System-wide floating mic bubble. Speaks to Flutter via [flutterChannel]
  * when the engine is alive; otherwise launches RideSaathi with the transcript.
+ *
+ * Spec name alias: [FloatingOverlayService].
  */
 class VoiceOverlayService : Service() {
     companion object {
@@ -292,3 +294,7 @@ class VoiceOverlayService : Service() {
         startActivity(intent)
     }
 }
+
+/** Spec-facing alias for [VoiceOverlayService]. */
+typealias FloatingOverlayService = VoiceOverlayService
+

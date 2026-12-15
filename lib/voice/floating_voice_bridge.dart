@@ -1,13 +1,34 @@
 import 'package:flutter/services.dart';
 
-/// Dart side of `com.ridesaathi.app/voice_overlay` MethodChannel.
+/// Dart bridge for system-wide floating AI agent.
+///
+/// Primary channel: `com.aivoice.agent/automation`
+/// Legacy alias methods kept for RideSaathi Profile toggle.
 class FloatingVoiceBridge {
-  static const channel = MethodChannel('com.ridesaathi.app/voice_overlay');
+  static const channel = MethodChannel('com.aivoice.agent/automation');
+
+  static Future<Map<String, bool>> checkPermissions() async {
+    try {
+      final raw = await channel.invokeMethod<dynamic>('checkPermissions');
+      if (raw is Map) {
+        return {
+          'microphone': raw['microphone'] == true,
+          'overlay': raw['overlay'] == true,
+          'accessibility': raw['accessibility'] == true,
+        };
+      }
+    } catch (_) {}
+    return {
+      'microphone': false,
+      'overlay': await canDrawOverlays(),
+      'accessibility': false,
+    };
+  }
 
   static Future<bool> canDrawOverlays() async {
     try {
-      final v = await channel.invokeMethod<bool>('canDrawOverlays');
-      return v ?? false;
+      final map = await checkPermissions();
+      return map['overlay'] ?? false;
     } catch (_) {
       return false;
     }
@@ -19,24 +40,51 @@ class FloatingVoiceBridge {
     } catch (_) {}
   }
 
-  static Future<bool> startBubble() async {
+  static Future<void> openAccessibilitySettings() async {
     try {
-      final v = await channel.invokeMethod<bool>('startBubble');
+      await channel.invokeMethod<void>('openAccessibilitySettings');
+    } catch (_) {}
+  }
+
+  static Future<bool> startBubble() async => startFloatingBubble();
+
+  static Future<bool> startFloatingBubble() async {
+    try {
+      final v = await channel.invokeMethod<bool>('startFloatingBubble');
       return v ?? false;
     } catch (_) {
       return false;
     }
   }
 
-  static Future<void> stopBubble() async {
+  static Future<void> stopBubble() async => stopFloatingBubble();
+
+  static Future<void> stopFloatingBubble() async {
     try {
-      await channel.invokeMethod<void>('stopBubble');
+      await channel.invokeMethod<void>('stopFloatingBubble');
     } catch (_) {}
   }
 
-  static Future<void> openAccessibilitySettings() async {
+  static Future<bool> isBubbleRunning() async {
     try {
-      await channel.invokeMethod<void>('openAccessibilitySettings');
+      final v = await channel.invokeMethod<bool>('isBubbleRunning');
+      return v ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> executeExternalCommand({
+    String? targetApp,
+    String action = 'search',
+    String query = '',
+  }) async {
+    try {
+      await channel.invokeMethod<void>('executeExternalCommand', {
+        'targetApp': targetApp,
+        'action': action,
+        'query': query,
+      });
     } catch (_) {}
   }
 
@@ -44,15 +92,13 @@ class FloatingVoiceBridge {
     String? app,
     String? query,
   }) async {
-    try {
-      await channel.invokeMethod<void>('launchExternal', {
-        'app': app,
-        'query': query,
-      });
-    } catch (_) {}
+    await executeExternalCommand(
+      targetApp: app,
+      action: 'search',
+      query: query ?? '',
+    );
   }
 
-  /// Listen for transcripts from the system floating bubble.
   static void setMethodCallHandler(
     Future<dynamic> Function(MethodCall call)? handler,
   ) {

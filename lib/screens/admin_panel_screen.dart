@@ -48,6 +48,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
   ];
 
   int _selectedTabIndex = 0;
+  bool _treeReady = false;
   late final AnimationController _pulse;
   late final TextEditingController _broadcastMsg;
   late final TextEditingController _communityLabel;
@@ -64,13 +65,15 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
 
-    // Seed broadcast field once after first frame (AppState available).
+    // Defer AppState Consumer until the route is in the tree — attaching
+    // Provider dependents during the push frame caused a red ErrorWidget flash.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final state = context.read<AppState>();
       if (_broadcastMsg.text.isEmpty) {
         _broadcastMsg.text = state.broadcastMessage;
       }
+      setState(() => _treeReady = true);
     });
   }
 
@@ -108,50 +111,61 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
         child: Scaffold(
           backgroundColor: _A.bg,
           body: SafeArea(
-            child: Consumer<AppState>(
-              builder: (context, appState, _) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _buildHeader(context, appState),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                      child: _buildKpiGrid(appState),
-                    ),
-                    const SizedBox(height: 14),
-                    _buildTabPills(),
-                    const SizedBox(height: 8),
-                    Expanded(
-                      child: IndexedStack(
-                        index: _selectedTabIndex,
-                        children: [
-                          KeyedSubtree(
-                            key: const ValueKey('admin_tab_0'),
-                            child: _buildOverviewTab(appState),
-                          ),
-                          KeyedSubtree(
-                            key: const ValueKey('admin_tab_1'),
-                            child: _RidesRequestsBody(appState: appState),
-                          ),
-                          KeyedSubtree(
-                            key: const ValueKey('admin_tab_2'),
-                            child: _buildKycTab(appState),
-                          ),
-                          KeyedSubtree(
-                            key: const ValueKey('admin_tab_3'),
-                            child: _buildWalletTab(appState),
-                          ),
-                          KeyedSubtree(
-                            key: const ValueKey('admin_tab_4'),
-                            child: _buildSafetyTab(appState),
-                          ),
-                        ],
+            child: !_treeReady
+                ? const Center(
+                    child: SizedBox(
+                      width: 28,
+                      height: 28,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.5,
+                        color: _A.lime,
                       ),
                     ),
-                  ],
-                );
-              },
-            ),
+                  )
+                : Consumer<AppState>(
+                    builder: (context, appState, _) {
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _buildHeader(context, appState),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                            child: _buildKpiGrid(appState),
+                          ),
+                          const SizedBox(height: 14),
+                          _buildTabPills(),
+                          const SizedBox(height: 8),
+                          Expanded(
+                            child: IndexedStack(
+                              index: _selectedTabIndex,
+                              children: [
+                                KeyedSubtree(
+                                  key: const ValueKey('admin_tab_0'),
+                                  child: _buildOverviewTab(appState),
+                                ),
+                                KeyedSubtree(
+                                  key: const ValueKey('admin_tab_1'),
+                                  child: _RidesRequestsBody(appState: appState),
+                                ),
+                                KeyedSubtree(
+                                  key: const ValueKey('admin_tab_2'),
+                                  child: _buildKycTab(appState),
+                                ),
+                                KeyedSubtree(
+                                  key: const ValueKey('admin_tab_3'),
+                                  child: _buildWalletTab(appState),
+                                ),
+                                KeyedSubtree(
+                                  key: const ValueKey('admin_tab_4'),
+                                  child: _buildSafetyTab(appState),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
           ),
         ),
       ),
@@ -1208,7 +1222,10 @@ class _SectionCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          child,
+          Material(
+            type: MaterialType.transparency,
+            child: child,
+          ),
         ],
       ),
     );
@@ -1373,10 +1390,13 @@ void _safeAdminAct(
 Future<void> showAdminPinGate(BuildContext context) async {
   final pin = TextEditingController();
   String? error;
-  final nav = Navigator.of(context);
+  // Root navigator so sheet pop + Admin push don't fight Shell/Profile
+  // InheritedElements mid-frame (that flash was the red ErrorWidget).
+  final nav = Navigator.of(context, rootNavigator: true);
 
   final ok = await showModalBottomSheet<bool>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) {
@@ -1447,6 +1467,7 @@ Future<void> showAdminPinGate(BuildContext context) async {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
                       final state =
                           Provider.of<AppState>(sheetContext, listen: false);
                       if (state.verifyAdminPin(pin.text)) {
@@ -1480,7 +1501,17 @@ Future<void> showAdminPinGate(BuildContext context) async {
 
   pin.dispose();
   if (ok != true) return;
+
+  // Let the PIN sheet + keyboard fully dispose before mounting Admin.
+  // Pushing in the same frame as pop() triggers InheritedElement asserts
+  // (red screen flash) under Profile / Shell.
+  await Future<void>.delayed(const Duration(milliseconds: 80));
   if (!nav.mounted) return;
+  await WidgetsBinding.instance.endOfFrame;
+  if (!nav.mounted) return;
+  await WidgetsBinding.instance.endOfFrame;
+  if (!nav.mounted) return;
+
   await nav.push(
     MaterialPageRoute<void>(
       builder: (_) => const AdminPanelScreen(),
