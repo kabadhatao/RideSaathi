@@ -10,6 +10,7 @@ import '../models/ride_model.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import '../voice/floating_voice_bridge.dart';
 import '../widgets/account_settings_sheets.dart';
 import '../widgets/govt_id_verification_sheet.dart';
 import '../widgets/rc_verification_sheet.dart';
@@ -223,9 +224,62 @@ class _ProfileScreenState extends State<ProfileScreen>
           },
         );
         return;
+      case 'Enable floating voice':
+        _toggleFloatingVoice(true);
+        return;
+      case 'Disable floating voice':
+        _toggleFloatingVoice(false);
+        return;
       default:
         showAppSnack(context, action);
     }
+  }
+
+  Future<void> _toggleFloatingVoice(bool enable) async {
+    if (!mounted) return;
+    final state = context.read<AppState>();
+    if (!enable) {
+      await FloatingVoiceBridge.stopBubble();
+      state.setFloatingVoiceEnabled(false);
+      if (!mounted) return;
+      showAppSnack(context, 'Floating AI Voice off · in-app mic restored');
+      return;
+    }
+
+    if (!Platform.isAndroid) {
+      showAppSnack(context, 'Floating bubble is Android-only');
+      return;
+    }
+
+    final canDraw = await FloatingVoiceBridge.canDrawOverlays();
+    if (!canDraw) {
+      if (!mounted) return;
+      showAppSheet(
+        context: context,
+        title: 'Allow display over other apps',
+        body:
+            'RideSaathi needs overlay permission for the floating mic bubble. '
+            'Enable it, then come back and turn the toggle on again.\n\n'
+            'For filling search boxes in other apps, also enable '
+            'RideSaathi in Accessibility settings.',
+        primaryLabel: 'Open settings',
+        onPrimary: () {
+          FloatingVoiceBridge.requestOverlayPermission();
+          FloatingVoiceBridge.openAccessibilitySettings();
+        },
+        secondaryLabel: 'Cancel',
+      );
+      return;
+    }
+
+    final started = await FloatingVoiceBridge.startBubble();
+    if (!mounted) return;
+    if (!started) {
+      showAppSnack(context, 'Could not start floating bubble');
+      return;
+    }
+    state.setFloatingVoiceEnabled(true);
+    showAppSnack(context, 'Floating AI Voice on');
   }
 
   Future<void> _showProfilePhotoSheet() async {
@@ -2322,6 +2376,29 @@ class _PrefsSection extends StatelessWidget {
             onChanged: (v) {
               FocusManager.instance.primaryFocus?.unfocus();
               s.setDarkMode(v);
+            },
+          ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            secondary: Icon(Icons.mic_external_on_rounded, color: AppColors.muted),
+            title: Text(
+              'AI Voice Assistant (Floating Bubble)',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+            subtitle: Text(
+              s.floatingVoiceEnabled
+                  ? 'System bubble on · works outside RideSaathi'
+                  : 'In-app mic only',
+            ),
+            value: s.floatingVoiceEnabled,
+            activeThumbColor: AppColors.charcoal,
+            activeTrackColor: AppColors.lime,
+            onChanged: (v) async {
+              FocusManager.instance.primaryFocus?.unfocus();
+              onAction(v ? 'Enable floating voice' : 'Disable floating voice');
             },
           ),
         ],

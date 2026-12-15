@@ -4,6 +4,10 @@
 <dict>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>RideSaathi uses your location to auto-fill Leaving from with your current area for faster ride search.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>RideSaathi needs microphone access for AI voice commands like searching and publishing rides.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>RideSaathi uses on-device speech recognition to understand Hinglish and English ride commands.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>RideSaathi needs camera access for your profile photo and live selfie verification.</string>
 	<key>NSPhotoLibraryUsageDescription</key>

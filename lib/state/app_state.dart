@@ -17,7 +17,8 @@ class AppState extends ChangeNotifier {
     _rides = createMockRides();
     _seedInbox();
     _seedDemoBooking();
-    _seedRideRequests();
+    // Marketplace sample requests are seeded once inside [loadRideSession]
+    // so Decline / Hide survives app restarts.
     _seedAdminTickets();
     _loadProfileImage();
     loadAdminSettings();
@@ -36,6 +37,7 @@ class AppState extends ChangeNotifier {
   static const _vibePrefsKey = 'my_vibe_preferences';
   static const _accountSettingsKey = 'account_settings_v1';
   static const _adminSettingsKey = 'admin_command_center_v1';
+  static const _rideSessionKey = 'ride_session_v1';
 
   static const _defaultUserName = 'Rahul';
   static const _defaultUserBio =
@@ -174,12 +176,27 @@ class AppState extends ChangeNotifier {
   bool womenOnlyDefault = false;
   bool autoShareLiveTrip = true;
   bool darkMode = false;
+  bool floatingVoiceEnabled = false;
   String referralCode = 'SAATHI100';
   int referralRewardInr = 100;
   String appLanguage = 'English (India)';
   bool notifyPush = true;
   bool notifyEmail = true;
   bool notifySms = false;
+
+  /// Your rides · 0 = As passenger, 1 = As driver / Rider (persisted).
+  int yourRidesTabIndex = 0;
+
+  // AI Voice bridge (Home / Publish listen via ticket counters — no GlobalKeys).
+  int voiceSearchTicket = 0;
+  int voicePublishTicket = 0;
+  String? voiceOrigin;
+  String? voiceDestination;
+  String? voiceVehicleType;
+  bool voiceInstant = false;
+  String? voicePublishOrigin;
+  String? voicePublishDestination;
+  String? voicePublishVehicle;
   final List<SosContact> _sosContacts = [];
   final List<PaymentMethod> _paymentMethods = [];
   final List<FuelVoucher> _fuelVouchers = [];
@@ -278,9 +295,14 @@ class AppState extends ChangeNotifier {
       .where((r) => r.isActive && !_hiddenRideRequestIds.contains(r.id))
       .toList(growable: false);
 
-  /// Passenger tab: my active + accepted requests (excludes samples/cancelled).
+  /// Passenger tab top: pending / accepted / ongoing (not completed/cancelled).
   List<RideRequest> get passengerRideRequests => _rideRequests
-      .where((r) => r.postedByMe && (r.isActive || r.isAccepted))
+      .where((r) => r.postedByMe && r.isOpenForPassenger)
+      .toList(growable: false);
+
+  /// Passenger Past: completed requests (OTP hidden).
+  List<RideRequest> get passengerCompletedRideRequests => _rideRequests
+      .where((r) => r.postedByMe && r.isCompleted)
       .toList(growable: false);
 
   String get inviteShareMessage =>
@@ -296,6 +318,15 @@ class AppState extends ChangeNotifier {
   void setShellIndex(int index) {
     if (index < 0 || index > 4 || shellIndex == index) return;
     shellIndex = index;
+    _persistRideSession();
+    notifyListeners();
+  }
+
+  void setYourRidesTabIndex(int index) {
+    final next = index.clamp(0, 1);
+    if (yourRidesTabIndex == next) return;
+    yourRidesTabIndex = next;
+    _persistRideSession();
     notifyListeners();
   }
 
@@ -650,6 +681,56 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setFloatingVoiceEnabled(bool v) {
+    if (floatingVoiceEnabled == v) return;
+    floatingVoiceEnabled = v;
+    _saveAccountSettings();
+    notifyListeners();
+  }
+
+  /// Prefill Explore search fields + optional Instant mode, then bump ticket.
+  void applyVoiceSearch({
+    String? destination,
+    String? origin,
+    String? vehicleType,
+    bool instant = false,
+  }) {
+    voiceDestination = destination?.trim().isEmpty == true
+        ? null
+        : destination?.trim();
+    voiceOrigin =
+        origin?.trim().isEmpty == true ? null : origin?.trim();
+    voiceVehicleType = vehicleType;
+    voiceInstant = instant;
+    if (instant) {
+      setVehicleFilter('instant');
+    } else if (vehicleType == 'car' ||
+        vehicleType == 'bike' ||
+        vehicleType == 'all') {
+      setVehicleFilter(vehicleType!);
+    }
+    if (voiceDestination != null || voiceOrigin != null) {
+      setSearch(from: voiceOrigin, to: voiceDestination);
+    }
+    voiceSearchTicket++;
+    notifyListeners();
+  }
+
+  void applyVoicePublish({
+    String? destination,
+    String? origin,
+    String? vehicleType,
+  }) {
+    voicePublishDestination = destination?.trim().isEmpty == true
+        ? null
+        : destination?.trim();
+    voicePublishOrigin =
+        origin?.trim().isEmpty == true ? null : origin?.trim();
+    voicePublishVehicle = vehicleType;
+    voicePublishTicket++;
+    notifyListeners();
+  }
+
   void setAppLanguage(String language) {
     if (language.trim().isEmpty) return;
     appLanguage = language.trim();
@@ -789,8 +870,84 @@ class AppState extends ChangeNotifier {
       .toList();
 
   List<BookedPass> get passengerPast => _passes
-      .where((p) => p.asPassenger && !p.isUpcoming)
+      .where(
+        (p) => p.asPassenger && p.status == BookingStatus.completed,
+      )
       .toList();
+
+  /// Resolve Ride Start OTP for an accepted passenger request (card + pass).
+  /// Hidden once the trip is LIVE or completed.
+  String? pickupPinForRequest(RideRequest request) {
+    if (!request.isAccepted) return null;
+    final bookingId = request.acceptedBookingId;
+    if (bookingId != null) {
+      for (final p in _passes) {
+        if (p.bookingId != bookingId) continue;
+        if (p.status == BookingStatus.inProgress ||
+            p.status == BookingStatus.completed ||
+            p.status == BookingStatus.cancelled) {
+          return null;
+        }
+        return p.pickupPin;
+      }
+    }
+    final stored = request.acceptedPickupPin?.trim();
+    if (stored != null && stored.isNotEmpty) return stored;
+    for (final p in _passes) {
+      if (!p.asPassenger || !p.isUpcoming) continue;
+      if (p.status != BookingStatus.confirmed &&
+          p.status != BookingStatus.pending) {
+        continue;
+      }
+      if (p.ride.fromCity.toLowerCase() != request.fromCity.toLowerCase()) {
+        continue;
+      }
+      if (p.ride.toCity.toLowerCase() != request.toCity.toLowerCase()) {
+        continue;
+      }
+      return p.pickupPin;
+    }
+    return null;
+  }
+
+  int _indexOfRequestForBooking(String bookingId) {
+    final byId = _rideRequests.indexWhere(
+      (r) => r.acceptedBookingId == bookingId,
+    );
+    if (byId >= 0) return byId;
+    BookedPass? pass;
+    for (final p in _passes) {
+      if (p.bookingId == bookingId) {
+        pass = p;
+        break;
+      }
+    }
+    if (pass == null) return -1;
+    final matched = pass;
+    return _rideRequests.indexWhere(
+      (r) =>
+          r.postedByMe &&
+          !r.isCancelled &&
+          !r.isCompleted &&
+          (r.isAccepted || r.isOngoing) &&
+          r.fromCity.toLowerCase() == matched.ride.fromCity.toLowerCase() &&
+          r.toCity.toLowerCase() == matched.ride.toCity.toLowerCase() &&
+          (r.acceptedPickupPin == null ||
+              r.acceptedPickupPin == matched.pickupPin),
+    );
+  }
+
+  /// Keep passenger RideRequest in sync with booking PIN / Successful flow.
+  void _syncRideRequestWithBooking(String bookingId, String status) {
+    final i = _indexOfRequestForBooking(bookingId);
+    if (i < 0) return;
+    if (_rideRequests[i].status == status) return;
+    _rideRequests[i] = _rideRequests[i].copyWith(
+      status: status,
+      acceptedBookingId: _rideRequests[i].acceptedBookingId ?? bookingId,
+    );
+    _persistRideSession();
+  }
 
   List<RideModel> get myPublishedRides =>
       _rides.where((r) => r.publishedByMe).toList();
@@ -971,6 +1128,7 @@ class AppState extends ChangeNotifier {
       await _loadIdentityAndVerification(prefs);
       await _loadVibePreferences(prefs);
       await loadAccountSettings();
+      await loadRideSession();
 
       final raw = prefs.getString(_profileDataKey);
       if (raw == null || raw.isEmpty) {
@@ -1082,6 +1240,7 @@ class AppState extends ChangeNotifier {
         createdAt: DateTime.now(),
       ),
     );
+    _persistRideSession();
     notifyListeners();
   }
 
@@ -1112,19 +1271,21 @@ class AppState extends ChangeNotifier {
     final i = _rideRequests.indexWhere((r) => r.id == id);
     if (i < 0) return;
     _rideRequests[i] = _rideRequests[i].copyWith(status: 'cancelled');
+    _persistRideSession();
     notifyListeners();
   }
 
-  /// Driver/rider declines a passenger request for this session.
+  /// Driver/rider declines / hides a passenger request (persisted).
   void hideRideRequest(String id) {
     if (id.isEmpty) return;
     _hiddenRideRequestIds.add(id);
+    _persistRideSession();
     notifyListeners();
   }
 
-  /// Seed 1–2 realistic open requests so drivers see the accept flow immediately.
+  /// Seed 1–2 realistic open requests — only on first install (not every launch).
   void _seedRideRequests() {
-    if (_rideRequests.isNotEmpty) return;
+    if (_rideRequests.any((r) => !r.postedByMe)) return;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
@@ -1236,6 +1397,9 @@ class AppState extends ChangeNotifier {
         ? driver.substring(0, 2).toUpperCase()
         : driver.toUpperCase().padRight(2, 'Y');
 
+    final pin = (1000 + _rng.nextInt(9000)).toString();
+    final bookingId = _uuid.v4().substring(0, 8).toUpperCase();
+
     _rideRequests[i] = req.copyWith(
       status: 'accepted',
       acceptedVehicleName: model,
@@ -1243,6 +1407,8 @@ class AppState extends ChangeNotifier {
       acceptedFare: price,
       acceptedTime: pickupLabel,
       acceptedDriverName: driver,
+      acceptedPickupPin: pin,
+      acceptedBookingId: bookingId,
     );
 
     final typeMatches =
@@ -1302,9 +1468,8 @@ class AppState extends ChangeNotifier {
     );
     _rides.insert(0, ride);
 
-    final pin = (1000 + _rng.nextInt(9000)).toString();
     final pass = BookedPass(
-      bookingId: _uuid.v4().substring(0, 8).toUpperCase(),
+      bookingId: bookingId,
       ride: ride,
       seatsBooked: seats,
       totalInr: price * seats,
@@ -1324,12 +1489,13 @@ class AppState extends ChangeNotifier {
         peerInitials: initials,
         rideLabel: '${req.fromCity} → ${req.toCity}',
         bookingId: pass.bookingId,
-        unread: 0,
+        unread: 1,
         messages: [
           ChatMessage(
             id: _uuid.v4(),
             text:
-                'Ride request accepted · $model · ₹$price/seat · pickup $pickupLabel. OTP ${pass.pickupPin}',
+                'Ride request accepted · $model · ₹$price/seat · pickup $pickupLabel. '
+                'Your Ride Start OTP is $pin — share it with the driver at boarding.',
             fromMe: false,
             sentAt: DateTime.now(),
           ),
@@ -1337,6 +1503,7 @@ class AppState extends ChangeNotifier {
       ),
     );
 
+    _persistRideSession();
     notifyListeners();
   }
 
@@ -1800,6 +1967,8 @@ class AppState extends ChangeNotifier {
       status: BookingStatus.cancelled,
       cancellationReason: note.isEmpty ? null : note,
     );
+    _syncRideRequestWithBooking(bookingId, 'cancelled');
+    _persistRideSession();
     notifyListeners();
   }
 
@@ -1832,6 +2001,8 @@ class AppState extends ChangeNotifier {
       return 'Incorrect OTP · ask passenger again';
     }
     _passes[i] = pass.copyWith(status: BookingStatus.inProgress);
+    _syncRideRequestWithBooking(bookingId, 'ongoing');
+    _persistRideSession();
     notifyListeners();
     return null;
   }
@@ -1845,6 +2016,9 @@ class AppState extends ChangeNotifier {
       return 'Verify PIN first to start the trip';
     }
     _passes[i] = pass.copyWith(status: BookingStatus.completed);
+    // Passenger "Your Ride Requests" must leave Accepted + OTP immediately.
+    _syncRideRequestWithBooking(bookingId, 'completed');
+    _persistRideSession();
     notifyListeners();
     return null;
   }
@@ -2396,6 +2570,7 @@ class AppState extends ChangeNotifier {
       womenOnlyDefault = map['womenOnlyDefault'] as bool? ?? false;
       autoShareLiveTrip = map['autoShareLiveTrip'] as bool? ?? true;
       darkMode = map['darkMode'] as bool? ?? false;
+      floatingVoiceEnabled = map['floatingVoiceEnabled'] as bool? ?? false;
       AppColors.bind(darkMode ? Brightness.dark : Brightness.light);
       appLanguage = (map['appLanguage'] as String?) ?? 'English (India)';
       notifyPush = map['notifyPush'] as bool? ?? true;
@@ -2462,6 +2637,7 @@ class AppState extends ChangeNotifier {
           'womenOnlyDefault': womenOnlyDefault,
           'autoShareLiveTrip': autoShareLiveTrip,
           'darkMode': darkMode,
+          'floatingVoiceEnabled': floatingVoiceEnabled,
           'appLanguage': appLanguage,
           'notifyPush': notifyPush,
           'notifyEmail': notifyEmail,
@@ -2516,6 +2692,7 @@ class AppState extends ChangeNotifier {
     womenOnlyDefault = false;
     autoShareLiveTrip = true;
     darkMode = false;
+    floatingVoiceEnabled = false;
     appLanguage = 'English (India)';
     notifyPush = true;
     notifyEmail = true;
@@ -2527,6 +2704,9 @@ class AppState extends ChangeNotifier {
     officeLabel = 'Office · Infosys Noida';
     officeCity = 'Noida';
     shellIndex = 0;
+    yourRidesTabIndex = 0;
+    _hiddenRideRequestIds.clear();
+    _rideRequests.removeWhere((r) => r.postedByMe);
     notifyListeners();
   }
 
@@ -2569,5 +2749,136 @@ class AppState extends ChangeNotifier {
     }
     if (passengers != null) searchPassengers = passengers;
     notifyListeners();
+  }
+
+  /// Persist requests, hides, shell tab, and booking statuses across restarts.
+  Future<void> _persistRideSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _rideSessionKey,
+        jsonEncode({
+          'requests': _rideRequests
+              .where((r) => r.postedByMe)
+              .map((r) => r.toJson())
+              .toList(growable: false),
+          'marketplaceRequests': _rideRequests
+              .where((r) => !r.postedByMe)
+              .map((r) => r.toJson())
+              .toList(growable: false),
+          'hiddenRequestIds': _hiddenRideRequestIds.toList(growable: false),
+          'seededMarketplace': true,
+          'shellIndex': shellIndex,
+          'yourRidesTabIndex': yourRidesTabIndex,
+          'bookingStatus': {
+            for (final p in _passes) p.bookingId: p.status.name,
+          },
+        }),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> loadRideSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_rideSessionKey);
+
+      if (raw == null || raw.isEmpty) {
+        // First launch only — show demo open requests once.
+        _seedRideRequests();
+        await _persistRideSession();
+        notifyListeners();
+        return;
+      }
+
+      final map = jsonDecode(raw);
+      if (map is! Map) {
+        _seedRideRequests();
+        await _persistRideSession();
+        notifyListeners();
+        return;
+      }
+
+      final savedRequests = ((map['requests'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => RideRequest.fromJson(Map<String, dynamic>.from(e)))
+          .where((r) => r.id.isNotEmpty && r.postedByMe)
+          .toList(growable: false);
+
+      for (final saved in savedRequests) {
+        final i = _rideRequests.indexWhere((r) => r.id == saved.id);
+        if (i >= 0) {
+          _rideRequests[i] = saved;
+        } else {
+          _rideRequests.insert(0, saved);
+        }
+      }
+
+      // Restore marketplace (non-mine) requests — never re-seed after first run.
+      _rideRequests.removeWhere((r) => !r.postedByMe);
+      final market = ((map['marketplaceRequests'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => RideRequest.fromJson(Map<String, dynamic>.from(e)))
+          .where((r) => r.id.isNotEmpty)
+          .toList(growable: false);
+      final seededBefore = map['seededMarketplace'] as bool? ?? false;
+      if (market.isNotEmpty) {
+        _rideRequests.addAll(market);
+      } else if (!seededBefore) {
+        _seedRideRequests();
+      }
+
+      _hiddenRideRequestIds
+        ..clear()
+        ..addAll(
+          ((map['hiddenRequestIds'] as List?) ?? const [])
+              .whereType<String>()
+              .where((id) => id.isNotEmpty),
+        );
+
+      final savedShell = (map['shellIndex'] as num?)?.toInt();
+      if (savedShell != null && savedShell >= 0 && savedShell <= 4) {
+        shellIndex = savedShell;
+      }
+      final savedRidesTab = (map['yourRidesTabIndex'] as num?)?.toInt();
+      if (savedRidesTab != null) {
+        yourRidesTabIndex = savedRidesTab.clamp(0, 1);
+      }
+
+      final statusMap = map['bookingStatus'];
+      if (statusMap is Map) {
+        for (final entry in statusMap.entries) {
+          final bookingId = entry.key.toString();
+          final statusName = entry.value?.toString() ?? '';
+          BookingStatus? status;
+          for (final s in BookingStatus.values) {
+            if (s.name == statusName) {
+              status = s;
+              break;
+            }
+          }
+          if (status == null) continue;
+          final pi = _passes.indexWhere((p) => p.bookingId == bookingId);
+          if (pi < 0) continue;
+          _passes[pi] = _passes[pi].copyWith(status: status);
+        }
+      }
+
+      // Align request cards with booking lifecycle (OTP hide / Past move).
+      for (final p in _passes) {
+        if (p.status == BookingStatus.completed) {
+          _syncRideRequestWithBooking(p.bookingId, 'completed');
+        } else if (p.status == BookingStatus.inProgress) {
+          _syncRideRequestWithBooking(p.bookingId, 'ongoing');
+        } else if (p.status == BookingStatus.cancelled) {
+          _syncRideRequestWithBooking(p.bookingId, 'cancelled');
+        }
+      }
+      await _persistRideSession();
+      notifyListeners();
+    } catch (_) {
+      _seedRideRequests();
+      notifyListeners();
+    }
   }
 }

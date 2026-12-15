@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RideSaathi</string>
+    <string name="voice_accessibility_description">RideSaathi AI Voice Assistant can help fill search fields in other apps when you enable the floating mic bubble.</string>
+    <string name="voice_overlay_channel">RideSaathi Voice</string>
+    <string name="voice_overlay_notification">AI Voice bubble is active</string>
+</resources>

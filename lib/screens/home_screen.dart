@@ -3,9 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../data/mock_rides.dart';
+import '../services/location_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
+import '../voice/ridesaathi_voice_handler.dart';
+import '../voice_sdk/voice_sdk.dart';
 import '../widgets/location_autocomplete_field.dart';
 import '../widgets/ride_request_sheet.dart';
 import '../widgets/tilt_3d_card.dart';
@@ -32,6 +35,8 @@ class _HomeScreenState extends State<HomeScreen>
   /// 0 = Find Ride, 1 = Offer Ride
   int _mode = 0;
   bool _recurringCommute = false;
+  int _seenVoiceSearchTicket = 0;
+  AppState? _voiceListenState;
 
   @override
   void initState() {
@@ -43,6 +48,57 @@ class _HomeScreenState extends State<HomeScreen>
     )..repeat(reverse: true);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = context.read<AppState>();
+    if (!identical(_voiceListenState, state)) {
+      _voiceListenState?.removeListener(_onVoiceSearchTicket);
+      _voiceListenState = state;
+      _seenVoiceSearchTicket = state.voiceSearchTicket;
+      _voiceListenState!.addListener(_onVoiceSearchTicket);
+    }
+  }
+
+  void _onVoiceSearchTicket() {
+    final state = _voiceListenState;
+    if (state == null || !mounted) return;
+    if (state.voiceSearchTicket == _seenVoiceSearchTicket) return;
+    _seenVoiceSearchTicket = state.voiceSearchTicket;
+    _applyVoiceSearch(state);
+  }
+
+  Future<void> _applyVoiceSearch(AppState state) async {
+    setState(() => _mode = 0);
+    final dest = state.voiceDestination;
+    var origin = state.voiceOrigin;
+    if ((origin == null || origin.isEmpty) &&
+        (_fromController.text.trim().isEmpty)) {
+      try {
+        origin = await LocationService.detectCurrentLocationLabel();
+      } catch (_) {
+        origin = state.homeCity;
+      }
+    }
+    if (!mounted) return;
+    if (origin != null && origin.trim().isNotEmpty) {
+      _fromController.text = origin.trim();
+    }
+    if (dest != null && dest.trim().isNotEmpty) {
+      _toController.text = dest.trim();
+    }
+    if (state.voiceInstant) {
+      await _onInstantSelected();
+    }
+    if (!mounted) return;
+    if (_toController.text.trim().isNotEmpty) {
+      _search(
+        from: _fromController.text.trim(),
+        to: _toController.text.trim(),
+      );
+    }
+  }
+
   void _onScroll() {
     if (!mounted) return;
     setState(() => _parallax = _scrollController.offset);
@@ -50,6 +106,7 @@ class _HomeScreenState extends State<HomeScreen>
 
   @override
   void dispose() {
+    _voiceListenState?.removeListener(_onVoiceSearchTicket);
     _scrollController.removeListener(_onScroll);
     _instantController.dispose();
     _fromController.dispose();
@@ -198,10 +255,17 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
+  void _onVoiceCommand(VoiceCommand cmd) {
+    RideSaathiVoiceHandler.handle(context, cmd);
+  }
+
   @override
   Widget build(BuildContext context) {
     final heroOffset = (_parallax * 0.28).clamp(0.0, 64.0);
     final heroScale = (1 - (_parallax / 900)).clamp(0.94, 1.0);
+    final navClearance = 96.0 + MediaQuery.paddingOf(context).bottom;
+    final floatingVoice =
+        context.select<AppState, bool>((s) => s.floatingVoiceEnabled);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -235,7 +299,10 @@ class _HomeScreenState extends State<HomeScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Header()
+                      _Header(
+                        showVoiceMic: !floatingVoice,
+                        onVoiceCommand: _onVoiceCommand,
+                      )
                           .animate()
                           .fadeIn(duration: 420.ms)
                           .slideY(begin: -0.12, curve: Curves.easeOutCubic),
@@ -307,22 +374,25 @@ class _HomeScreenState extends State<HomeScreen>
                       KeyedSubtree(
                         key: _searchSectionKey,
                         child: _SearchPill(
-                        fromController: _fromController,
-                        toController: _toController,
-                        fromFocusNode: _fromFocusNode,
-                        date: _date,
-                        passengers: _passengers,
-                        maxPassengers:
-                            context.watch<AppState>().vehicleFilter == 'bike'
-                                ? 1
-                                : 6,
-                        searchLabel: _mode == 1 ? 'Offer a ride' : 'Find rides',
-                        onSwap: _swapCities,
-                        onPickDate: _pickDate,
-                        onPassengersChanged: (v) =>
-                            setState(() => _passengers = v),
-                        onSearch: () => _search(),
-                      ),
+                          fromController: _fromController,
+                          toController: _toController,
+                          fromFocusNode: _fromFocusNode,
+                          date: _date,
+                          passengers: _passengers,
+                          maxPassengers:
+                              context.watch<AppState>().vehicleFilter == 'bike'
+                                  ? 1
+                                  : 6,
+                          searchLabel:
+                              _mode == 1 ? 'Offer a ride' : 'Find rides',
+                          onSwap: _swapCities,
+                          onPickDate: _pickDate,
+                          onPassengersChanged: (v) =>
+                              setState(() => _passengers = v),
+                          onSearch: () => _search(),
+                          showVoiceMic: !floatingVoice,
+                          onVoiceCommand: _onVoiceCommand,
+                        ),
                       )
                           .animate()
                           .fadeIn(delay: 120.ms, duration: 400.ms)
@@ -347,7 +417,8 @@ class _HomeScreenState extends State<HomeScreen>
                           ),
                         ),
                       ),
-                      const SizedBox(height: AppSpacing.xl),
+                      // Keep Post Request fully above the floating glass nav.
+                      SizedBox(height: navClearance),
                       _SectionTitle(
                         title: 'Popular routes',
                         subtitle: 'Hot corridors across India',
@@ -388,11 +459,11 @@ class _HomeScreenState extends State<HomeScreen>
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     AppSpacing.lg,
                     AppSpacing.xl,
                     AppSpacing.lg,
-                    120,
+                    navClearance,
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -447,6 +518,14 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
+  const _Header({
+    required this.showVoiceMic,
+    required this.onVoiceCommand,
+  });
+
+  final bool showVoiceMic;
+  final ValueChanged<VoiceCommand> onVoiceCommand;
+
   @override
   Widget build(BuildContext context) {
     final alertCount = context.watch<AppState>().alerts.length;
@@ -494,6 +573,14 @@ class _Header extends StatelessWidget {
             ],
           ),
         ),
+        if (showVoiceMic) ...[
+          AiVoiceMicButton(
+            size: 42,
+            showTranscriptChip: false,
+            onCommandParsed: onVoiceCommand,
+          ),
+          const SizedBox(width: 8),
+        ],
         Material(
           color: AppColors.card,
           borderRadius: BorderRadius.circular(16),
@@ -1109,6 +1196,8 @@ class _SearchPill extends StatelessWidget {
     required this.onPickDate,
     required this.onPassengersChanged,
     required this.onSearch,
+    this.showVoiceMic = true,
+    this.onVoiceCommand,
   });
 
   final TextEditingController fromController;
@@ -1122,6 +1211,8 @@ class _SearchPill extends StatelessWidget {
   final VoidCallback onPickDate;
   final ValueChanged<int> onPassengersChanged;
   final VoidCallback onSearch;
+  final bool showVoiceMic;
+  final ValueChanged<VoiceCommand>? onVoiceCommand;
 
   @override
   Widget build(BuildContext context) {
@@ -1214,6 +1305,15 @@ class _SearchPill extends StatelessWidget {
                             ),
                   ),
                 ),
+                if (showVoiceMic && onVoiceCommand != null) ...[
+                  const SizedBox(width: 4),
+                  AiVoiceMicButton(
+                    size: 36,
+                    showTranscriptChip: false,
+                    tooltip: 'Speak destination',
+                    onCommandParsed: onVoiceCommand!,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 10),

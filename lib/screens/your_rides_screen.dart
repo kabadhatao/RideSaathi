@@ -23,22 +23,48 @@ class YourRidesScreen extends StatefulWidget {
 
 class _YourRidesScreenState extends State<YourRidesScreen>
     with SingleTickerProviderStateMixin {
-  late final TabController _tabs;
+  TabController? _tabs;
+  AppState? _tabState;
 
   @override
-  void initState() {
-    super.initState();
-    _tabs = TabController(length: 2, vsync: this);
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = context.read<AppState>();
+    if (!identical(_tabState, state) || _tabs == null) {
+      _tabs?.removeListener(_onTabChanged);
+      _tabs?.dispose();
+      _tabState = state;
+      _tabs = TabController(
+        length: 2,
+        vsync: this,
+        initialIndex: state.yourRidesTabIndex.clamp(0, 1),
+      )..addListener(_onTabChanged);
+    } else if (_tabs!.index != state.yourRidesTabIndex && !_tabs!.indexIsChanging) {
+      _tabs!.index = state.yourRidesTabIndex.clamp(0, 1);
+    }
+  }
+
+  void _onTabChanged() {
+    final tabs = _tabs;
+    if (tabs == null || tabs.indexIsChanging) return;
+    context.read<AppState>().setYourRidesTabIndex(tabs.index);
   }
 
   @override
   void dispose() {
-    _tabs.dispose();
+    _tabs?.removeListener(_onTabChanged);
+    _tabs?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    // Watch so both passenger/driver tabs rebuild on Successful / PIN.
+    context.watch<AppState>();
+    final tabs = _tabs;
+    if (tabs == null) {
+      return const SizedBox.shrink();
+    }
     return Scaffold(
       backgroundColor: AppColors.background,
       body: SafeArea(
@@ -66,7 +92,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
                   ),
                   const SizedBox(height: 12),
                   TabBar(
-                    controller: _tabs,
+                    controller: tabs,
                     isScrollable: true,
                     tabAlignment: TabAlignment.start,
                     labelPadding: const EdgeInsets.only(right: 24),
@@ -88,7 +114,7 @@ class _YourRidesScreenState extends State<YourRidesScreen>
             ),
             Expanded(
               child: TabBarView(
-                controller: _tabs,
+                controller: tabs,
                 children: const [
                   _PassengerRides(),
                   _DriverRides(),
@@ -115,11 +141,21 @@ class _PassengerRides extends StatelessWidget {
             p.asPassenger && p.status == BookingStatus.cancelled)
         .toList();
     final requests = state.passengerRideRequests;
+    final pastBookingIds = past.map((p) => p.bookingId).toSet();
+    // Completed requests without a matching Past booking tile.
+    final completedRequests = state.passengerCompletedRideRequests
+        .where(
+          (r) =>
+              r.acceptedBookingId == null ||
+              !pastBookingIds.contains(r.acceptedBookingId),
+        )
+        .toList(growable: false);
 
     if (upcoming.isEmpty &&
         past.isEmpty &&
         cancelled.isEmpty &&
-        requests.isEmpty) {
+        requests.isEmpty &&
+        completedRequests.isEmpty) {
       return const _EmptyState(
         title: 'No rides yet',
         subtitle: 'Book from Explore — your bookings & boarding passes land here.',
@@ -156,11 +192,14 @@ class _PassengerRides extends StatelessWidget {
             );
           }),
         ],
-        if (past.isNotEmpty) ...[
+        if (past.isNotEmpty || completedRequests.isNotEmpty) ...[
           const SizedBox(height: 8),
           _SectionLabel('Past'),
           const SizedBox(height: 10),
           ...past.map((p) => _SimpleRideTile(pass: p)),
+          ...completedRequests.map(
+            (r) => _CompletedRequestTile(request: r),
+          ),
         ],
         if (cancelled.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -182,16 +221,27 @@ class _RideRequestCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final fmt = DateFormat('EEE, d MMM');
     final accepted = request.isAccepted;
-    final badgeBg = accepted
-        ? AppColors.success.withValues(alpha: 0.18)
-        : AppColors.lime.withValues(alpha: 0.25);
-    final badgeBorder = accepted
-        ? AppColors.success.withValues(alpha: 0.55)
-        : AppColors.lime.withValues(alpha: 0.6);
-    final badgeText = accepted
-        ? 'Accepted · Confirmed'
-        : 'Active · Waiting for drivers';
-    final badgeFg = accepted ? AppColors.success : AppColors.charcoal;
+    final ongoing = request.isOngoing;
+    final otp = (accepted && !ongoing)
+        ? context.watch<AppState>().pickupPinForRequest(request)
+        : null;
+    final badgeBg = ongoing
+        ? AppColors.lime.withValues(alpha: 0.22)
+        : accepted
+            ? AppColors.success.withValues(alpha: 0.18)
+            : AppColors.lime.withValues(alpha: 0.25);
+    final badgeBorder = ongoing
+        ? AppColors.lime.withValues(alpha: 0.7)
+        : accepted
+            ? AppColors.success.withValues(alpha: 0.55)
+            : AppColors.lime.withValues(alpha: 0.6);
+    final badgeText = ongoing
+        ? 'LIVE · trip in progress'
+        : accepted
+            ? 'Accepted · Confirmed'
+            : 'Active · Waiting for drivers';
+    final badgeFg =
+        ongoing || !accepted ? AppColors.charcoal : AppColors.success;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
@@ -259,8 +309,66 @@ class _RideRequestCard extends StatelessWidget {
                 _Chip(text: '₹${request.acceptedFare}/seat'),
               if (accepted && (request.acceptedVehicleName?.isNotEmpty ?? false))
                 _Chip(text: request.acceptedVehicleName!),
+              if (accepted && (request.acceptedDriverName?.isNotEmpty ?? false))
+                _Chip(text: 'Driver · ${request.acceptedDriverName!}'),
             ],
           ),
+          if (accepted && otp != null && otp.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.charcoal,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Ride Start OTP · share with driver',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: Colors.white70,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Driver will tap Verify PIN at boarding',
+                          style:
+                              Theme.of(context).textTheme.labelSmall?.copyWith(
+                                    color: Colors.white54,
+                                  ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.lime,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(
+                      otp,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 4,
+                            color: AppColors.charcoal,
+                          ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (!accepted) ...[
             const SizedBox(height: 12),
             Align(
@@ -1472,6 +1580,12 @@ class _SimpleRideTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fmt = DateFormat('d MMM');
+    final statusLabel = pass.cancellationReason ??
+        (pass.status == BookingStatus.cancelled
+            ? 'Cancelled'
+            : pass.status == BookingStatus.completed
+                ? 'completed'
+                : pass.status.name);
     return Opacity(
       opacity: muted ? 0.55 : 1,
       child: Container(
@@ -1503,17 +1617,68 @@ class _SimpleRideTile extends StatelessWidget {
               ),
             ),
             Text(
-              pass.cancellationReason ??
-                  (pass.status == BookingStatus.cancelled
-                      ? 'Cancelled'
-                      : pass.status.name),
+              statusLabel,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w700,
-                    color: AppColors.muted,
+                    color: pass.status == BookingStatus.completed
+                        ? AppColors.success
+                        : AppColors.muted,
                   ),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _CompletedRequestTile extends StatelessWidget {
+  const _CompletedRequestTile({required this.request});
+
+  final RideRequest request;
+
+  @override
+  Widget build(BuildContext context) {
+    final fmt = DateFormat('d MMM');
+    final fare = request.acceptedFare;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${request.fromCity} → ${request.toCity}',
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                Text(
+                  fare == null
+                      ? fmt.format(request.date)
+                      : '${fmt.format(request.date)} · ₹$fare',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: AppColors.muted,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            'completed',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  fontWeight: FontWeight.w700,
+                  color: AppColors.success,
+                ),
+          ),
+        ],
       ),
     );
   }

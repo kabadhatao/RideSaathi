@@ -47,6 +47,8 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   final Set<String> _vibes = {'AC On', 'Good Playlist'};
   String? _selectedGarageId;
   bool _didApplyGarage = false;
+  int _seenVoicePublishTicket = 0;
+  AppState? _voiceListenState;
 
   int get _suggestedFare {
     final perKm = _vehicleType == 'bike' ? 1.8 : 2.4;
@@ -81,7 +83,43 @@ class _PublishRideScreenState extends State<PublishRideScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final state = context.read<AppState>();
+    if (!identical(_voiceListenState, state)) {
+      _voiceListenState?.removeListener(_onVoicePublishTicket);
+      _voiceListenState = state;
+      _seenVoicePublishTicket = state.voicePublishTicket;
+      _voiceListenState!.addListener(_onVoicePublishTicket);
+    }
+  }
+
+  void _onVoicePublishTicket() {
+    final state = _voiceListenState;
+    if (state == null || !mounted) return;
+    if (state.voicePublishTicket == _seenVoicePublishTicket) return;
+    _seenVoicePublishTicket = state.voicePublishTicket;
+    setState(() {
+      if (state.voicePublishDestination != null) {
+        _toCity.text = state.voicePublishDestination!;
+        _toPoint.text = 'Drop · ${state.voicePublishDestination}';
+      }
+      if (state.voicePublishOrigin != null) {
+        _fromCity.text = state.voicePublishOrigin!;
+        _fromPoint.text = 'Pickup · ${state.voicePublishOrigin}';
+      }
+      final v = state.voicePublishVehicle?.toLowerCase();
+      if (v == 'bike' || v == 'car') {
+        _vehicleType = v!;
+        if (v == 'bike') _seats = 1;
+      }
+      _step = 0;
+    });
+  }
+
+  @override
   void dispose() {
+    _voiceListenState?.removeListener(_onVoicePublishTicket);
     _fromCity.dispose();
     _toCity.dispose();
     _fromPoint.dispose();

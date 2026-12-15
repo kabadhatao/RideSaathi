@@ -244,10 +244,12 @@ class BookedPass {
     );
   }
 
+  /// Active boardings stay "upcoming" until completed/cancelled — even if the
+  /// requested departure window has already passed (common for Morning slots).
   bool get isUpcoming =>
-      status != BookingStatus.cancelled &&
-      status != BookingStatus.completed &&
-      ride.departureTime.isAfter(DateTime.now().subtract(const Duration(hours: 2)));
+      status == BookingStatus.pending ||
+      status == BookingStatus.confirmed ||
+      status == BookingStatus.inProgress;
 
   bool get isLive => status == BookingStatus.inProgress;
   bool get canVerifyPin => status == BookingStatus.confirmed;
@@ -465,7 +467,7 @@ class RideRequest {
   final String vehiclePref;
   final int? maxBudget;
   final String note;
-  /// active | cancelled | accepted
+  /// active | accepted | ongoing | completed | cancelled
   final String status;
   final DateTime createdAt;
   final String? acceptedVehicleName;
@@ -474,6 +476,9 @@ class RideRequest {
   final int? acceptedFare;
   final String? acceptedTime;
   final String? acceptedDriverName;
+  /// Ride Start OTP created when a driver accepts (shown to passenger).
+  final String? acceptedPickupPin;
+  final String? acceptedBookingId;
   /// False for seeded marketplace samples (driver tab only).
   final bool postedByMe;
 
@@ -494,6 +499,8 @@ class RideRequest {
     this.acceptedFare,
     this.acceptedTime,
     this.acceptedDriverName,
+    this.acceptedPickupPin,
+    this.acceptedBookingId,
     this.postedByMe = true,
   });
 
@@ -502,6 +509,13 @@ class RideRequest {
 
   bool get isActive => status == 'active';
   bool get isAccepted => status == 'accepted';
+  bool get isOngoing => status == 'ongoing';
+  bool get isCompleted => status == 'completed';
+  bool get isCancelled => status == 'cancelled';
+
+  /// Still shown under "Your Ride Requests" (with OTP while accepted).
+  bool get isOpenForPassenger =>
+      isActive || isAccepted || isOngoing;
 
   String get timeWindowLabel => switch (timeWindow) {
         'morning' => 'Morning (6 AM–12 PM)',
@@ -526,6 +540,8 @@ class RideRequest {
     int? acceptedFare,
     String? acceptedTime,
     String? acceptedDriverName,
+    String? acceptedPickupPin,
+    String? acceptedBookingId,
     bool? postedByMe,
   }) {
     return RideRequest(
@@ -545,7 +561,56 @@ class RideRequest {
       acceptedFare: acceptedFare ?? this.acceptedFare,
       acceptedTime: acceptedTime ?? this.acceptedTime,
       acceptedDriverName: acceptedDriverName ?? this.acceptedDriverName,
+      acceptedPickupPin: acceptedPickupPin ?? this.acceptedPickupPin,
+      acceptedBookingId: acceptedBookingId ?? this.acceptedBookingId,
       postedByMe: postedByMe ?? this.postedByMe,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'fromCity': fromCity,
+        'toCity': toCity,
+        'date': date.toIso8601String(),
+        'timeWindow': timeWindow,
+        'seats': seats,
+        'vehiclePref': vehiclePref,
+        'maxBudget': maxBudget,
+        'note': note,
+        'status': status,
+        'createdAt': createdAt.toIso8601String(),
+        'acceptedVehicleName': acceptedVehicleName,
+        'acceptedVehicleType': acceptedVehicleType,
+        'acceptedFare': acceptedFare,
+        'acceptedTime': acceptedTime,
+        'acceptedDriverName': acceptedDriverName,
+        'acceptedPickupPin': acceptedPickupPin,
+        'acceptedBookingId': acceptedBookingId,
+        'postedByMe': postedByMe,
+      };
+
+  factory RideRequest.fromJson(Map<String, dynamic> json) {
+    return RideRequest(
+      id: (json['id'] as String?) ?? '',
+      fromCity: (json['fromCity'] as String?) ?? '',
+      toCity: (json['toCity'] as String?) ?? '',
+      date: DateTime.tryParse(json['date'] as String? ?? '') ?? DateTime.now(),
+      timeWindow: (json['timeWindow'] as String?) ?? 'flexible',
+      seats: (json['seats'] as num?)?.toInt() ?? 1,
+      vehiclePref: (json['vehiclePref'] as String?) ?? 'all',
+      maxBudget: (json['maxBudget'] as num?)?.toInt(),
+      note: (json['note'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'active',
+      createdAt:
+          DateTime.tryParse(json['createdAt'] as String? ?? '') ?? DateTime.now(),
+      acceptedVehicleName: json['acceptedVehicleName'] as String?,
+      acceptedVehicleType: json['acceptedVehicleType'] as String?,
+      acceptedFare: (json['acceptedFare'] as num?)?.toInt(),
+      acceptedTime: json['acceptedTime'] as String?,
+      acceptedDriverName: json['acceptedDriverName'] as String?,
+      acceptedPickupPin: json['acceptedPickupPin'] as String?,
+      acceptedBookingId: json['acceptedBookingId'] as String?,
+      postedByMe: json['postedByMe'] as bool? ?? true,
     );
   }
 }
