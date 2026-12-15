@@ -1,0 +1,14 @@
+node_modules/
+tmp/
+.env
+coverage/
+tests/fixtures/*.zip
+tests/fixtures/*.xml
+tests/fixtures/*.pem
+tests/fixtures/ssl-*/
+tests/fixtures/gen-*/
+tests/fixtures/exp-*/
+certs/*.cer
+certs/*.crt
+certs/*.pem
+!certs/README.md
