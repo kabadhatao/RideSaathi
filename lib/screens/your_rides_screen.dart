@@ -645,22 +645,28 @@ class _BookingActions extends StatelessWidget {
         ],
         Row(
           children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: statusColor.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(12),
+            if (pass.status == BookingStatus.inProgress)
+              const _LiveBadge()
+            else
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                decoration: BoxDecoration(
+                  color: statusColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  statusLabel,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: statusColor,
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
               ),
-              child: Text(
-                statusLabel,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: statusColor,
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
-            ),
             const Spacer(),
-            if (pass.status != BookingStatus.cancelled)
+            // Cancel only before PIN verify / trip start.
+            if (pass.status == BookingStatus.confirmed ||
+                pass.status == BookingStatus.pending)
               TextButton(
                 onPressed: () async {
                   if (!context.mounted) return;
@@ -935,19 +941,32 @@ class _ActiveRidePanel extends StatelessWidget {
                       : AppColors.lime,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Text(
-                  pass.status == BookingStatus.inProgress
-                      ? 'LIVE'
-                      : pass.rideStartOtp,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        letterSpacing:
-                            pass.status == BookingStatus.inProgress ? 1 : 4,
-                        color: pass.status == BookingStatus.inProgress
-                            ? Colors.white
-                            : AppColors.charcoal,
+                child: pass.status == BookingStatus.inProgress
+                    ? const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _LiveDot3D(size: 10, color: Colors.white),
+                          SizedBox(width: 8),
+                          Text(
+                            'LIVE',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1,
+                              color: Colors.white,
+                              fontSize: 16,
+                            ),
+                          ),
+                        ],
+                      )
+                    : Text(
+                        pass.rideStartOtp,
+                        style:
+                            Theme.of(context).textTheme.titleMedium?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 4,
+                                  color: AppColors.charcoal,
+                                ),
                       ),
-                ),
               ),
             ],
           ),
@@ -1182,29 +1201,7 @@ class _PublishedRideCard extends StatelessWidget {
                 ),
               ),
               if (isLive)
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                  decoration: BoxDecoration(
-                    color: AppColors.lime,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.circle, size: 8, color: AppColors.charcoal),
-                      const SizedBox(width: 6),
-                      Text(
-                        'LIVE',
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                              color: AppColors.charcoal,
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 0.6,
-                            ),
-                      ),
-                    ],
-                  ),
-                )
+                const _LiveBadge()
               else if (allDone)
                 Container(
                   padding:
@@ -1555,6 +1552,121 @@ class _SectionLabel extends StatelessWidget {
       style: Theme.of(context).textTheme.titleSmall?.copyWith(
             fontWeight: FontWeight.w900,
           ),
+    );
+  }
+}
+
+/// Pulsing 3D-ish live indicator (scale + depth shadow).
+class _LiveDot3D extends StatefulWidget {
+  const _LiveDot3D({
+    this.size = 8,
+    this.color = AppColors.charcoal,
+  });
+
+  final double size;
+  final Color color;
+
+  @override
+  State<_LiveDot3D> createState() => _LiveDot3DState();
+}
+
+class _LiveDot3DState extends State<_LiveDot3D>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (context, _) {
+        final t = Curves.easeInOut.transform(_ctrl.value);
+        final scale = 0.82 + (t * 0.38);
+        final lift = t * 2.2;
+        return Transform(
+          alignment: Alignment.center,
+          transform: Matrix4.identity()
+            ..setEntry(3, 2, 0.012)
+            ..rotateX(-0.35 + t * 0.15)
+            ..translateByDouble(0, -lift, lift * 1.4, 1)
+            ..scaleByDouble(scale, scale, scale, 1),
+          child: Container(
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: RadialGradient(
+                center: const Alignment(-0.35, -0.4),
+                colors: [
+                  Colors.white.withValues(alpha: 0.95),
+                  widget.color,
+                  widget.color.withValues(alpha: 0.75),
+                ],
+                stops: const [0.0, 0.45, 1.0],
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: widget.color.withValues(alpha: 0.45 + t * 0.35),
+                  blurRadius: 4 + t * 6,
+                  spreadRadius: t * 1.2,
+                  offset: Offset(0, 1 + t),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _LiveBadge extends StatelessWidget {
+  const _LiveBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: AppColors.lime,
+        borderRadius: BorderRadius.circular(999),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.lime.withValues(alpha: 0.35),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const _LiveDot3D(size: 9),
+          const SizedBox(width: 6),
+          Text(
+            'LIVE',
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: AppColors.charcoal,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 0.6,
+                ),
+          ),
+        ],
+      ),
     );
   }
 }
