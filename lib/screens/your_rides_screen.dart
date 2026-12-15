@@ -308,12 +308,31 @@ class _DriverRides extends StatefulWidget {
 
 class _DriverRidesState extends State<_DriverRides> {
   String _vehicleFilter = 'all'; // all | car | bike
+  bool _didSyncBookings = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_didSyncBookings) return;
+    _didSyncBookings = true;
+    // Attach orphan passenger bookings (mock marketplace rides) onto matching
+    // published rides so Verify PIN / LIVE / Successful appear for the driver.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context.read<AppState>().syncBookingsOntoPublishedRides();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final published = state.myPublishedRides;
     final openRequests = state.openPassengerRequests;
+    final boardings = state.driverBoardings
+        .where((p) =>
+            p.status == BookingStatus.confirmed ||
+            p.status == BookingStatus.inProgress)
+        .toList(growable: false);
     final myIds = published.map((r) => r.id).toSet();
     final pending = state.passes
         .where((p) =>
@@ -329,7 +348,10 @@ class _DriverRidesState extends State<_DriverRides> {
       };
     }).toList();
 
-    if (published.isEmpty && openRequests.isEmpty && pending.isEmpty) {
+    if (published.isEmpty &&
+        openRequests.isEmpty &&
+        pending.isEmpty &&
+        boardings.isEmpty) {
       return const _EmptyState(
         title: 'No published rides',
         subtitle: 'Tap Publish to offer seats and cut fuel costs.',
@@ -344,6 +366,20 @@ class _DriverRidesState extends State<_DriverRides> {
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
       physics: const BouncingScrollPhysics(),
       children: [
+        if (boardings.isNotEmpty) ...[
+          _SectionLabel('PIN verify · Live trips'),
+          const SizedBox(height: 6),
+          Text(
+            'Ask passenger for Ride Start OTP → Verify PIN → drop → Successful.',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+          ),
+          const SizedBox(height: 10),
+          for (final p in boardings) _DriverPassengerRow(pass: p),
+          const SizedBox(height: 16),
+        ],
         if (openRequests.isNotEmpty) ...[
           _SectionLabel('Open Passenger Requests'),
           const SizedBox(height: 10),
@@ -586,12 +622,14 @@ class _BookingActions extends StatelessWidget {
     final statusColor = switch (pass.status) {
       BookingStatus.confirmed => AppColors.success,
       BookingStatus.inProgress => AppColors.limeDeep,
+      BookingStatus.completed => AppColors.success,
       BookingStatus.pending => AppColors.warning,
       BookingStatus.cancelled => AppColors.muted,
     };
     final statusLabel = switch (pass.status) {
       BookingStatus.confirmed => 'Confirmed',
-      BookingStatus.inProgress => 'PIN verified · On trip',
+      BookingStatus.inProgress => 'LIVE · PIN verified',
+      BookingStatus.completed => 'Successful',
       BookingStatus.pending => 'Awaiting driver',
       BookingStatus.cancelled =>
         pass.cancellationReason ?? 'Cancelled',
@@ -864,7 +902,7 @@ class _ActiveRidePanel extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   pass.status == BookingStatus.inProgress
-                      ? 'On trip · your seats ${pass.seatsBooked} · '
+                      ? 'LIVE · your seats ${pass.seatsBooked} · '
                           '${pass.ride.seatsAvailable}/${pass.ride.seatsTotal} left'
                       : 'Confirmed · your seats ${pass.seatsBooked} · '
                           '${pass.ride.seatsAvailable}/${pass.ride.seatsTotal} left',
@@ -881,7 +919,7 @@ class _ActiveRidePanel extends StatelessWidget {
             children: [
               Text(
                 pass.status == BookingStatus.inProgress
-                    ? 'PIN verified'
+                    ? 'PIN verified · trip LIVE'
                     : 'Ride Start OTP · share with driver',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Colors.white70,
@@ -899,7 +937,7 @@ class _ActiveRidePanel extends StatelessWidget {
                 ),
                 child: Text(
                   pass.status == BookingStatus.inProgress
-                      ? 'STARTED'
+                      ? 'LIVE'
                       : pass.rideStartOtp,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w900,
@@ -1113,22 +1151,77 @@ class _PublishedRideCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final fmt = DateFormat('EEE, d MMM · h:mm a');
+    final state = context.watch<AppState>();
+    final passengers = state.activePassesForRide(ride.id);
+    final isLive = state.rideHasLivePassengers(ride.id);
+    final allDone = state.rideIsFullyCompleted(ride.id);
+    final canCancel = !isLive && !allDone;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(20),
+        border: isLive
+            ? Border.all(color: AppColors.lime.withValues(alpha: 0.7), width: 1.5)
+            : null,
         boxShadow: AppShadows.soft,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            '${ride.fromCity} → ${ride.toCity}',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w900,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '${ride.fromCity} → ${ride.toCity}',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
                 ),
+              ),
+              if (isLive)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.lime,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.circle, size: 8, color: AppColors.charcoal),
+                      const SizedBox(width: 6),
+                      Text(
+                        'LIVE',
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.charcoal,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.6,
+                            ),
+                      ),
+                    ],
+                  ),
+                )
+              else if (allDone)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: BoxDecoration(
+                    color: AppColors.success.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'COMPLETED',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: AppColors.success,
+                          fontWeight: FontWeight.w900,
+                        ),
+                  ),
+                ),
+            ],
           ),
           const SizedBox(height: 4),
           Text(
@@ -1138,84 +1231,60 @@ class _PublishedRideCard extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 10),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
-              Expanded(
-                child: Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    VehicleTypeBadge(ride: ride),
-                    _Chip(text: '₹${ride.priceInr}/seat'),
-                    _Chip(
-                      text: '${ride.seatsAvailable}/${ride.seatsTotal} left',
-                    ),
-                    _Chip(
-                      text: ride.instantBook ? 'Instant' : 'Manual approve',
-                    ),
-                    Builder(
-                      builder: (context) {
-                        final booked = context
-                            .watch<AppState>()
-                            .activeBookingsForRide(ride.id);
-                        if (booked <= 0) return const SizedBox.shrink();
-                        return _Chip(text: '$booked booked');
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              OutlinedButton(
+              VehicleTypeBadge(ride: ride),
+              _Chip(text: '₹${ride.priceInr}/seat'),
+              _Chip(text: '${ride.seatsAvailable}/${ride.seatsTotal} left'),
+              _Chip(text: ride.instantBook ? 'Instant' : 'Manual approve'),
+              if (passengers.isNotEmpty)
+                _Chip(text: '${passengers.length} booked'),
+            ],
+          ),
+          if (canCancel) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton(
                 onPressed: () => _confirmCancel(context),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: const Color(0xFFDC2626),
                   side: const BorderSide(color: Color(0xFFDC2626)),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  minimumSize: Size.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
                 child: Text(
                   'Cancel Ride',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
                         color: const Color(0xFFDC2626),
                         fontWeight: FontWeight.w800,
                       ),
                 ),
               ),
-            ],
-          ),
-          Builder(
-            builder: (context) {
-              final passengers =
-                  context.watch<AppState>().activePassesForRide(ride.id);
-              if (passengers.isEmpty) return const SizedBox.shrink();
-              return Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Passengers',
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    for (final p in passengers)
-                      _DriverPassengerRow(pass: p),
-                  ],
-                ),
-              );
-            },
-          ),
+            ),
+          ],
+          if (passengers.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Passengers · boarding',
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Ask passenger for Ride Start OTP, then Verify PIN.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AppColors.muted,
+                  ),
+            ),
+            const SizedBox(height: 10),
+            for (final p in passengers) _DriverPassengerRow(pass: p),
+          ],
         ],
       ),
     );
@@ -1228,12 +1297,13 @@ class _DriverPassengerRow extends StatelessWidget {
   final BookedPass pass;
 
   Future<void> _verifyPin(BuildContext context) async {
-    if (pass.status == BookingStatus.inProgress) {
-      showAppSnack(context, 'Already verified · ride in progress');
-      return;
-    }
-    if (pass.status != BookingStatus.confirmed) {
-      showAppSnack(context, 'Booking must be confirmed first');
+    if (!pass.canVerifyPin) {
+      showAppSnack(
+        context,
+        pass.isLive
+            ? 'Already LIVE · drop passenger then tap Successful'
+            : 'Booking must be confirmed first',
+      );
       return;
     }
     final pin = await showVerifyRidePinSheet(
@@ -1251,98 +1321,141 @@ class _DriverPassengerRow extends StatelessWidget {
       showAppSnack(context, err);
       return;
     }
+    showAppSnack(context, 'PIN verified · trip is LIVE');
+  }
+
+  Future<void> _markSuccessful(BuildContext context) async {
+    final err =
+        context.read<AppState>().markBookingSuccessful(pass.bookingId);
+    if (!context.mounted) return;
+    if (err != null) {
+      showAppSnack(context, err);
+      return;
+    }
     showAppSnack(
       context,
-      'PIN verified · ${pass.passengerName} boarded',
+      'Successful · ${pass.passengerName} dropped off',
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final verified = pass.status == BookingStatus.inProgress;
     final statusText = switch (pass.status) {
-      BookingStatus.inProgress => 'On trip',
-      BookingStatus.confirmed => 'Confirmed · awaiting PIN',
-      BookingStatus.pending => 'Pending',
+      BookingStatus.inProgress => 'LIVE · on the way',
+      BookingStatus.completed => 'Successful · completed',
+      BookingStatus.confirmed => 'Confirmed · verify PIN to start',
+      BookingStatus.pending => 'Pending approval',
       BookingStatus.cancelled => 'Cancelled',
     };
 
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.background,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: pass.isLive
+              ? AppColors.lime.withValues(alpha: 0.6)
+              : AppColors.softGray,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: AppColors.lime.withValues(alpha: 0.35),
-            child: Text(
-              pass.passengerName.isNotEmpty
-                  ? pass.passengerName[0].toUpperCase()
-                  : 'P',
-              style: const TextStyle(
-                fontWeight: FontWeight.w900,
-                fontSize: 12,
-                color: AppColors.charcoal,
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: AppColors.lime.withValues(alpha: 0.35),
+                child: Text(
+                  pass.passengerName.isNotEmpty
+                      ? pass.passengerName[0].toUpperCase()
+                      : 'P',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                    color: AppColors.charcoal,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${pass.passengerName} · ${pass.seatsBooked} seat'
-                  '${pass.seatsBooked == 1 ? '' : 's'}',
-                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
-                      ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${pass.passengerName} · ${pass.seatsBooked} seat'
+                      '${pass.seatsBooked == 1 ? '' : 's'}',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    Text(
+                      statusText,
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                            color: pass.isLive ||
+                                    pass.status == BookingStatus.completed
+                                ? AppColors.success
+                                : AppColors.muted,
+                            fontWeight: FontWeight.w600,
+                          ),
+                    ),
+                  ],
                 ),
-                Text(
-                  statusText,
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: verified ? AppColors.success : AppColors.muted,
-                        fontWeight: FontWeight.w600,
-                      ),
-                ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          if (verified)
+          const SizedBox(height: 10),
+          if (pass.canVerifyPin)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _verifyPin(context),
+                icon: const Icon(Icons.pin_rounded, size: 18),
+                label: const Text('Verify PIN'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.charcoal,
+                  foregroundColor: AppColors.lime,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            )
+          else if (pass.canMarkSuccessful)
+            SizedBox(
+              width: double.infinity,
+              child: ElevatedButton.icon(
+                onPressed: () => _markSuccessful(context),
+                icon: const Icon(Icons.check_circle_rounded, size: 18),
+                label: const Text('Successful'),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppColors.lime,
+                  foregroundColor: AppColors.charcoal,
+                  elevation: 0,
+                  padding: const EdgeInsets.symmetric(vertical: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+              ),
+            )
+          else if (pass.status == BookingStatus.completed)
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: AppColors.success.withValues(alpha: 0.15),
+                color: AppColors.success.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
-                'Verified',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                'Trip successful',
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(
                       color: AppColors.success,
-                      fontWeight: FontWeight.w800,
-                    ),
-              ),
-            )
-          else if (pass.status == BookingStatus.confirmed)
-            ElevatedButton(
-              onPressed: () => _verifyPin(context),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AppColors.charcoal,
-                foregroundColor: AppColors.lime,
-                elevation: 0,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                minimumSize: Size.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: Text(
-                'Verify PIN',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: AppColors.lime,
                       fontWeight: FontWeight.w900,
                     ),
               ),

@@ -95,7 +95,8 @@ class _PassFront extends StatelessWidget {
 
     final statusLabel = switch (pass.status) {
       BookingStatus.confirmed => 'Confirmed',
-      BookingStatus.inProgress => 'On trip',
+      BookingStatus.inProgress => 'LIVE',
+      BookingStatus.completed => 'Successful',
       BookingStatus.pending => 'Awaiting driver',
       BookingStatus.cancelled => 'Cancelled',
     };

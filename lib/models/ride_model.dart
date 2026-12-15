@@ -1,4 +1,4 @@
-enum BookingStatus { pending, confirmed, inProgress, cancelled }
+enum BookingStatus { pending, confirmed, inProgress, completed, cancelled }
 
 class RideModel {
   final String id;
@@ -246,7 +246,12 @@ class BookedPass {
 
   bool get isUpcoming =>
       status != BookingStatus.cancelled &&
+      status != BookingStatus.completed &&
       ride.departureTime.isAfter(DateTime.now().subtract(const Duration(hours: 2)));
+
+  bool get isLive => status == BookingStatus.inProgress;
+  bool get canVerifyPin => status == BookingStatus.confirmed;
+  bool get canMarkSuccessful => status == BookingStatus.inProgress;
 }
 
 class Review {

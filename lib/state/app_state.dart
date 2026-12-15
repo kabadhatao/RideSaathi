@@ -1598,8 +1598,115 @@ class AppState extends ChangeNotifier {
     return bookRide(matches.first, passengers.clamp(1, matches.first.seatsAvailable));
   }
 
+  /// Prefer the driver's own published twin so PIN verify works in single-user demo.
+  RideModel? matchingPublishedRide({
+    required String from,
+    required String to,
+    required int seats,
+    DateTime? date,
+  }) {
+    for (final r in _rides) {
+      if (!r.publishedByMe) continue;
+      if (r.seatsAvailable < seats) continue;
+      if (!_cityMatches(r.fromCity, from) || !_cityMatches(r.toCity, to)) {
+        continue;
+      }
+      if (date != null && !_sameCalendarDay(r.departureTime, date)) continue;
+      return r;
+    }
+    return null;
+  }
+
+  /// Remap marketplace bookings onto matching published rides (driver PIN flow).
+  void syncBookingsOntoPublishedRides() {
+    var changed = false;
+    for (var i = 0; i < _passes.length; i++) {
+      final pass = _passes[i];
+      if (pass.ride.publishedByMe) continue;
+      if (pass.status == BookingStatus.cancelled ||
+          pass.status == BookingStatus.completed) {
+        continue;
+      }
+      final own = matchingPublishedRide(
+            from: pass.ride.fromCity,
+            to: pass.ride.toCity,
+            seats: pass.seatsBooked,
+            date: pass.ride.departureTime,
+          ) ??
+          matchingPublishedRide(
+            from: pass.ride.fromCity,
+            to: pass.ride.toCity,
+            seats: pass.seatsBooked,
+          );
+      if (own == null) continue;
+
+      final oldIdx = _rides.indexWhere((r) => r.id == pass.ride.id);
+      if (oldIdx != -1 &&
+          (pass.status == BookingStatus.confirmed ||
+              pass.status == BookingStatus.inProgress)) {
+        _rides[oldIdx] = _rides[oldIdx].copyWith(
+          seatsAvailable: (_rides[oldIdx].seatsAvailable + pass.seatsBooked)
+              .clamp(0, _rides[oldIdx].seatsTotal),
+        );
+      }
+
+      final newIdx = _rides.indexWhere((r) => r.id == own.id);
+      if (newIdx == -1) continue;
+      if (_rides[newIdx].seatsAvailable < pass.seatsBooked) continue;
+
+      _rides[newIdx] = _rides[newIdx].copyWith(
+        seatsAvailable: _rides[newIdx].seatsAvailable - pass.seatsBooked,
+      );
+      _passes[i] = pass.copyWith(ride: _rides[newIdx]);
+
+      final ti = _threads.indexWhere((t) => t.bookingId == pass.bookingId);
+      if (ti != -1) {
+        _threads[ti] = ChatThread(
+          id: _threads[ti].id,
+          peerName: _rides[newIdx].driverName,
+          peerInitials: _rides[newIdx].driverInitials,
+          rideLabel: _threads[ti].rideLabel,
+          bookingId: _threads[ti].bookingId,
+          unread: _threads[ti].unread,
+          messages: _threads[ti].messages,
+        );
+      }
+      changed = true;
+    }
+    if (changed) notifyListeners();
+  }
+
+  /// Confirmed / LIVE boardings the driver must PIN-verify or complete.
+  List<BookedPass> get driverBoardings => _passes
+      .where(
+        (p) =>
+            p.ride.publishedByMe &&
+            (p.status == BookingStatus.confirmed ||
+                p.status == BookingStatus.inProgress ||
+                p.status == BookingStatus.completed),
+      )
+      .toList(growable: false);
+
   BookedPass bookRide(RideModel ride, int seats) {
-    final index = _rides.indexWhere((r) => r.id == ride.id);
+    // Single-device demo: if I published the same corridor, book onto MY ride
+    // so As driver → Verify PIN / LIVE / Successful appears.
+    var target = ride;
+    if (!ride.publishedByMe) {
+      final own = matchingPublishedRide(
+            from: ride.fromCity,
+            to: ride.toCity,
+            seats: seats,
+            date: ride.departureTime,
+          ) ??
+          matchingPublishedRide(
+            from: ride.fromCity,
+            to: ride.toCity,
+            seats: seats,
+          );
+      if (own != null) target = own;
+    }
+
+    final index = _rides.indexWhere((r) => r.id == target.id);
     if (index == -1) throw StateError('Ride not found');
     final current = _rides[index];
     if (seats < 1 || seats > current.seatsAvailable) {
@@ -1613,10 +1720,11 @@ class AppState extends ChangeNotifier {
       );
     }
 
+    final bookedRide = isInstant ? _rides[index] : current;
     final pin = (1000 + _rng.nextInt(9000)).toString();
     final pass = BookedPass(
       bookingId: _uuid.v4().substring(0, 8).toUpperCase(),
-      ride: isInstant ? _rides[index] : current,
+      ride: bookedRide,
       seatsBooked: seats,
       totalInr: current.priceInr * seats,
       pickupPin: pin,
@@ -1711,11 +1819,14 @@ class AppState extends ChangeNotifier {
     if (pass.status == BookingStatus.cancelled) {
       return 'This booking was cancelled';
     }
+    if (pass.status == BookingStatus.completed) {
+      return 'Trip already marked successful';
+    }
     if (pass.status == BookingStatus.pending) {
       return 'Approve the booking before starting';
     }
     if (pass.status == BookingStatus.inProgress) {
-      return 'PIN already verified · ride in progress';
+      return 'PIN already verified · ride is LIVE';
     }
     if (entered != pass.pickupPin) {
       return 'Incorrect OTP · ask passenger again';
@@ -1723,6 +1834,28 @@ class AppState extends ChangeNotifier {
     _passes[i] = pass.copyWith(status: BookingStatus.inProgress);
     notifyListeners();
     return null;
+  }
+
+  /// Driver marks drop-off done after a LIVE (PIN-verified) trip.
+  String? markBookingSuccessful(String bookingId) {
+    final i = _passes.indexWhere((p) => p.bookingId == bookingId);
+    if (i == -1) return 'Booking not found';
+    final pass = _passes[i];
+    if (pass.status != BookingStatus.inProgress) {
+      return 'Verify PIN first to start the trip';
+    }
+    _passes[i] = pass.copyWith(status: BookingStatus.completed);
+    notifyListeners();
+    return null;
+  }
+
+  bool rideHasLivePassengers(String rideId) => activePassesForRide(rideId)
+      .any((p) => p.status == BookingStatus.inProgress);
+
+  bool rideIsFullyCompleted(String rideId) {
+    final passes = activePassesForRide(rideId);
+    if (passes.isEmpty) return false;
+    return passes.every((p) => p.status == BookingStatus.completed);
   }
 
   /// Active (non-cancelled) passenger bookings for a published ride.
