@@ -63,8 +63,8 @@ class _ResultsScreenState extends State<ResultsScreen> {
     super.didChangeDependencies();
     if (_appliedWomenDefault) return;
     _appliedWomenDefault = true;
-    // Sync Women-Only chip with Account → Women-Only default (once).
-    if (context.read<AppState>().womenOnlyDefault) {
+    // Only pre-select Women-Only for Pink pool — never hide mixed Instant rides.
+    if (context.read<AppState>().communityFilter == 'pink') {
       _womenOnly = true;
     }
   }

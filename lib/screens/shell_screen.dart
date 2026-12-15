@@ -27,7 +27,10 @@ class _ShellScreenState extends State<ShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final index = context.watch<AppState>().shellIndex;
+    // Only rebuild shell chrome when the tab index changes — never on
+    // wallet/broadcast/admin notifies (those were recreating route
+    // ancestors under Admin and causing InheritedElement asserts).
+    final index = context.select<AppState, int>((s) => s.shellIndex);
 
     return Scaffold(
       extendBody: true,

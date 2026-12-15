@@ -88,57 +88,70 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
     setState(() => _selectedTabIndex = index);
   }
 
+  /// Run AppState mutations after the current frame so InheritedWidget
+  /// dependents are not notified mid-gesture (red-screen ancestor assert).
+  void _adminAct(VoidCallback action, [String? snack]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      action();
+      if (snack != null) showAppSnack(context, snack);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     // Single top-level listener. Never watch AppState inside nested helpers.
+    // Local ScaffoldMessenger keeps snacks off the root MaterialApp messenger.
     return Theme(
       data: _adminTheme,
-      child: Scaffold(
-        backgroundColor: _A.bg,
-        body: SafeArea(
-          child: Consumer<AppState>(
-            builder: (context, appState, _) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _buildHeader(context, appState),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                    child: _buildKpiGrid(appState),
-                  ),
-                  const SizedBox(height: 14),
-                  _buildTabPills(),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: IndexedStack(
-                      index: _selectedTabIndex,
-                      children: [
-                        KeyedSubtree(
-                          key: const ValueKey('admin_tab_0'),
-                          child: _buildOverviewTab(appState),
-                        ),
-                        KeyedSubtree(
-                          key: const ValueKey('admin_tab_1'),
-                          child: _RidesRequestsBody(appState: appState),
-                        ),
-                        KeyedSubtree(
-                          key: const ValueKey('admin_tab_2'),
-                          child: _buildKycTab(appState),
-                        ),
-                        KeyedSubtree(
-                          key: const ValueKey('admin_tab_3'),
-                          child: _buildWalletTab(appState),
-                        ),
-                        KeyedSubtree(
-                          key: const ValueKey('admin_tab_4'),
-                          child: _buildSafetyTab(appState),
-                        ),
-                      ],
+      child: ScaffoldMessenger(
+        child: Scaffold(
+          backgroundColor: _A.bg,
+          body: SafeArea(
+            child: Consumer<AppState>(
+              builder: (context, appState, _) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _buildHeader(context, appState),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                      child: _buildKpiGrid(appState),
                     ),
-                  ),
-                ],
-              );
-            },
+                    const SizedBox(height: 14),
+                    _buildTabPills(),
+                    const SizedBox(height: 8),
+                    Expanded(
+                      child: IndexedStack(
+                        index: _selectedTabIndex,
+                        children: [
+                          KeyedSubtree(
+                            key: const ValueKey('admin_tab_0'),
+                            child: _buildOverviewTab(appState),
+                          ),
+                          KeyedSubtree(
+                            key: const ValueKey('admin_tab_1'),
+                            child: _RidesRequestsBody(appState: appState),
+                          ),
+                          KeyedSubtree(
+                            key: const ValueKey('admin_tab_2'),
+                            child: _buildKycTab(appState),
+                          ),
+                          KeyedSubtree(
+                            key: const ValueKey('admin_tab_3'),
+                            child: _buildWalletTab(appState),
+                          ),
+                          KeyedSubtree(
+                            key: const ValueKey('admin_tab_4'),
+                            child: _buildSafetyTab(appState),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
           ),
         ),
       ),
@@ -339,21 +352,20 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
             children: [
               _LimeChip(
                 label: '+₹100 wallet',
-                onTap: () {
-                  appState.addWalletMoney(100, via: 'Admin bonus');
-                  showAppSnack(context, 'Credited ₹100');
-                },
+                onTap: () => _adminAct(
+                  () => appState.addWalletMoney(100, via: 'Admin bonus'),
+                  'Credited ₹100',
+                ),
               ),
               _LimeChip(
                 label: 'Toggle broadcast',
                 onTap: () {
                   final turningOn = !appState.isBroadcastEnabled;
-                  appState.setBroadcast(
-                    enabled: turningOn,
-                    message: appState.broadcastMessage,
-                  );
-                  showAppSnack(
-                    context,
+                  _adminAct(
+                    () => appState.setBroadcast(
+                      enabled: turningOn,
+                      message: appState.broadcastMessage,
+                    ),
                     turningOn
                         ? 'Broadcast live on Explore'
                         : 'Broadcast off',
@@ -432,10 +444,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
               children: [
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: () {
-                      item.$3();
-                      showAppSnack(context, 'Approved · trust updated');
-                    },
+                    onPressed: () => _adminAct(
+                      item.$3,
+                      'Approved · trust updated',
+                    ),
                     style: ElevatedButton.styleFrom(
                       backgroundColor: _A.lime,
                       foregroundColor: _A.bg,
@@ -447,10 +459,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: () {
-                      item.$4();
-                      showAppSnack(context, 'Reset · trust updated');
-                    },
+                    onPressed: () => _adminAct(
+                      item.$4,
+                      'Reset · trust updated',
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: _A.danger,
                       side: const BorderSide(color: _A.danger),
@@ -482,10 +494,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                     style: const TextStyle(color: _A.muted, fontSize: 12),
                   ),
                   trailing: IconButton(
-                    onPressed: () {
-                      appState.removeOfficialCommunity(c.id);
-                      showAppSnack(context, 'Community removed');
-                    },
+                    onPressed: () => _adminAct(
+                      () => appState.removeOfficialCommunity(c.id),
+                      'Community removed',
+                    ),
                     icon: const Icon(
                       Icons.delete_outline_rounded,
                       color: _A.danger,
@@ -511,13 +523,17 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                       showAppSnack(context, 'Enter a community name');
                       return;
                     }
-                    appState.addOfficialCommunity(
-                      label: _communityLabel.text,
-                      subtitle: _communitySubtitle.text,
-                    );
+                    final label = _communityLabel.text;
+                    final subtitle = _communitySubtitle.text;
                     _communityLabel.clear();
                     _communitySubtitle.clear();
-                    showAppSnack(context, 'Community added');
+                    _adminAct(
+                      () => appState.addOfficialCommunity(
+                        label: label,
+                        subtitle: subtitle,
+                      ),
+                      'Community added',
+                    );
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _A.lime,
@@ -569,10 +585,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
               for (final amt in [100, 250, 500])
                 _LimeChip(
                   label: '+₹$amt',
-                  onTap: () {
-                    appState.addWalletMoney(amt, via: 'Admin bonus');
-                    showAppSnack(context, 'Credited ₹$amt + points');
-                  },
+                  onTap: () => _adminAct(
+                    () => appState.addWalletMoney(amt, via: 'Admin bonus'),
+                    'Credited ₹$amt + points',
+                  ),
                 ),
             ],
           ),
@@ -605,10 +621,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                         trailing: v.fulfilled
                             ? const Icon(Icons.check_circle, color: _A.lime)
                             : TextButton(
-                                onPressed: () {
-                                  appState.markFuelVoucherFulfilled(v.id);
-                                  showAppSnack(context, 'Marked fulfilled');
-                                },
+                                onPressed: () => _adminAct(
+                                  () =>
+                                      appState.markFuelVoucherFulfilled(v.id),
+                                  'Marked fulfilled',
+                                ),
                                 child: const Text('Mark Fulfilled'),
                               ),
                       ),
@@ -675,10 +692,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                   trailing: t.resolved
                       ? const Icon(Icons.check_circle, color: _A.lime)
                       : TextButton(
-                          onPressed: () {
-                            appState.markAdminTicketResolved(t.id);
-                            showAppSnack(context, 'Ticket resolved');
-                          },
+                          onPressed: () => _adminAct(
+                            () => appState.markAdminTicketResolved(t.id),
+                            'Ticket resolved',
+                          ),
                           child: const Text('Mark Resolved'),
                         ),
                 ),
@@ -715,29 +732,26 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                 activeThumbColor: _A.bg,
                 activeTrackColor: _A.lime,
                 onChanged: (v) {
-                  appState.setBroadcast(
-                    enabled: v,
-                    message: _broadcastMsg.text,
-                  );
-                  if (v && _broadcastMsg.text.trim().isEmpty) {
+                  final msg = _broadcastMsg.text;
+                  if (v && msg.trim().isEmpty) {
                     _broadcastMsg.text = AppState.defaultBroadcastMessage;
                   }
-                  showAppSnack(
-                    context,
+                  _adminAct(
+                    () => appState.setBroadcast(enabled: v, message: msg),
                     v ? 'Broadcast ON' : 'Broadcast OFF',
                   );
                 },
               ),
               ElevatedButton(
                 onPressed: () {
-                  appState.setBroadcast(
-                    enabled: true,
-                    message: _broadcastMsg.text,
-                  );
-                  if (_broadcastMsg.text.trim().isEmpty) {
+                  final msg = _broadcastMsg.text;
+                  if (msg.trim().isEmpty) {
                     _broadcastMsg.text = AppState.defaultBroadcastMessage;
                   }
-                  showAppSnack(context, 'Announcement published');
+                  _adminAct(
+                    () => appState.setBroadcast(enabled: true, message: msg),
+                    'Announcement published',
+                  );
                 },
                 style: ElevatedButton.styleFrom(
                   backgroundColor: _A.lime,
@@ -814,12 +828,23 @@ class _AdminPanelScreenState extends State<AdminPanelScreen>
                 const SizedBox(height: 16),
                 ElevatedButton(
                   onPressed: () {
-                    appState.setAdminPin(pin.text);
-                    appState.setReferralCode(code.text);
-                    appState.setReferralRewardInr(
-                      int.tryParse(reward.text.trim()) ?? 100,
-                    );
+                    // Capture values, close sheet first, then mutate —
+                    // notifyListeners while the modal is still mounted
+                    // caused the InheritedElement red screen.
+                    final pinText = pin.text;
+                    final codeText = code.text;
+                    final rewardVal =
+                        int.tryParse(reward.text.trim()) ?? 100;
                     Navigator.of(ctx).pop();
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (!mounted) return;
+                      appState.saveAdminCommandSettings(
+                        pin: pinText,
+                        referralCode: codeText,
+                        referralRewardInr: rewardVal,
+                      );
+                      showAppSnack(context, 'Settings saved');
+                    });
                   },
                   style: ElevatedButton.styleFrom(
                     backgroundColor: _A.lime,
@@ -964,13 +989,11 @@ class _AdminRideCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () {
-                    appState.toggleRideBoost(ride.id);
-                    showAppSnack(
-                      context,
-                      boosted ? 'Boost removed' : 'Ride boosted',
-                    );
-                  },
+                  onPressed: () => _safeAdminAct(
+                    context,
+                    () => appState.toggleRideBoost(ride.id),
+                    boosted ? 'Boost removed' : 'Ride boosted',
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: boosted ? _A.border : _A.lime,
                     foregroundColor: boosted ? _A.text : _A.bg,
@@ -1015,8 +1038,11 @@ class _AdminRideCard extends StatelessWidget {
       ),
     );
     if (ok != true || !context.mounted) return;
-    appState.adminRemoveRide(ride.id);
-    showAppSnack(context, 'Ride removed');
+    _safeAdminAct(
+      context,
+      () => appState.adminRemoveRide(ride.id),
+      'Ride removed',
+    );
   }
 }
 
@@ -1051,10 +1077,11 @@ class _AdminRequestCard extends StatelessWidget {
             children: [
               Expanded(
                 child: OutlinedButton(
-                  onPressed: () {
-                    appState.adminCancelRideRequest(request.id);
-                    showAppSnack(context, 'Request cancelled');
-                  },
+                  onPressed: () => _safeAdminAct(
+                    context,
+                    () => appState.adminCancelRideRequest(request.id),
+                    'Request cancelled',
+                  ),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: _A.danger,
                     side: const BorderSide(color: _A.danger),
@@ -1065,13 +1092,11 @@ class _AdminRequestCard extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: ElevatedButton(
-                  onPressed: () {
-                    appState.toggleRequestBoost(request.id);
-                    showAppSnack(
-                      context,
-                      boosted ? 'Boost removed' : 'Request boosted',
-                    );
-                  },
+                  onPressed: () => _safeAdminAct(
+                    context,
+                    () => appState.toggleRequestBoost(request.id),
+                    boosted ? 'Boost removed' : 'Request boosted',
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: boosted ? _A.border : _A.lime,
                     foregroundColor: boosted ? _A.text : _A.bg,
@@ -1329,6 +1354,19 @@ class _DarkField extends StatelessWidget {
 
 extension on String {
   String ifEmpty(String fallback) => trim().isEmpty ? fallback : this;
+}
+
+/// Shared deferred mutate for admin cards outside [_AdminPanelScreenState].
+void _safeAdminAct(
+  BuildContext context,
+  VoidCallback action, [
+  String? snack,
+]) {
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    if (!context.mounted) return;
+    action();
+    if (snack != null) showAppSnack(context, snack);
+  });
 }
 
 /// PIN gate used from Profile → Admin Command Center.

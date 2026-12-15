@@ -1,4 +1,4 @@
-enum BookingStatus { confirmed, pending, cancelled }
+enum BookingStatus { pending, confirmed, inProgress, cancelled }
 
 class RideModel {
   final String id;
@@ -200,6 +200,8 @@ class BookedPass {
   final DateTime bookedAt;
   final BookingStatus status;
   final bool asPassenger;
+  /// Passenger display name at booking time (for driver view).
+  final String passengerName;
   /// e.g. "Cancelled by driver" — shown on passenger tab when applicable.
   final String? cancellationReason;
 
@@ -212,6 +214,7 @@ class BookedPass {
     required this.bookedAt,
     this.status = BookingStatus.confirmed,
     this.asPassenger = true,
+    this.passengerName = 'Passenger',
     this.cancellationReason,
   });
 
@@ -221,6 +224,7 @@ class BookedPass {
   BookedPass copyWith({
     BookingStatus? status,
     RideModel? ride,
+    String? passengerName,
     String? cancellationReason,
     bool clearCancellationReason = false,
   }) {
@@ -233,6 +237,7 @@ class BookedPass {
       bookedAt: bookedAt,
       status: status ?? this.status,
       asPassenger: asPassenger,
+      passengerName: passengerName ?? this.passengerName,
       cancellationReason: clearCancellationReason
           ? null
           : (cancellationReason ?? this.cancellationReason),

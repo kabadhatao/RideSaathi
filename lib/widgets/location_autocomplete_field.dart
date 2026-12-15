@@ -90,8 +90,23 @@ class _LocationAutocompleteFieldState extends State<LocationAutocompleteField> {
       // Delay so tap on suggestion registers before overlay closes.
       Future<void>.delayed(const Duration(milliseconds: 120), () {
         if (!mounted) return;
-        if (!_focus.hasFocus) _removeOverlay();
+        if (!_focus.hasFocus) {
+          _removeOverlay();
+          if (mounted) setState(() {});
+        }
       });
+    }
+    // Rebuild PopScope so Android back dismisses suggestions instead of app.
+    if (mounted) setState(() {});
+  }
+
+  void _dismissSuggestions() {
+    _debounce?.cancel();
+    _removeOverlay();
+    if (_focus.hasFocus) {
+      _focus.unfocus();
+    } else if (mounted) {
+      setState(() {});
     }
   }
 
@@ -230,37 +245,48 @@ class _LocationAutocompleteFieldState extends State<LocationAutocompleteField> {
       ),
     );
 
-    return CompositedTransformTarget(
-      link: _layerLink,
-      child: Row(
-        children: [
-          Expanded(child: field),
-          if (widget.enableCurrentLocation)
-            Padding(
-              padding: const EdgeInsets.only(left: 4),
-              child: _loadingGps
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : IconButton(
-                      tooltip: 'Use current location',
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(
-                        minWidth: 36,
-                        minHeight: 36,
+    final suggestionsOpen = _focus.hasFocus || _overlay != null;
+
+    // When suggestions/keyboard are open, Android back must dismiss them —
+    // not pop Shell and exit the app.
+    return PopScope(
+      canPop: !suggestionsOpen,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (suggestionsOpen) _dismissSuggestions();
+      },
+      child: CompositedTransformTarget(
+        link: _layerLink,
+        child: Row(
+          children: [
+            Expanded(child: field),
+            if (widget.enableCurrentLocation)
+              Padding(
+                padding: const EdgeInsets.only(left: 4),
+                child: _loadingGps
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : IconButton(
+                        tooltip: 'Use current location',
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 36,
+                          minHeight: 36,
+                        ),
+                        onPressed: _useCurrentLocation,
+                        icon: Icon(
+                          Icons.my_location_rounded,
+                          size: 20,
+                          color: AppColors.text,
+                        ),
                       ),
-                      onPressed: _useCurrentLocation,
-                      icon: const Icon(
-                        Icons.my_location_rounded,
-                        size: 20,
-                        color: AppColors.charcoal,
-                      ),
-                    ),
-            ),
-        ],
+              ),
+          ],
+        ),
       ),
     );
   }

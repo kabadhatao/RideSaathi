@@ -93,8 +93,18 @@ class _PassFront extends StatelessWidget {
     final ride = pass.ride;
     final timeFmt = DateFormat('EEE, d MMM · h:mm a');
 
+    final statusLabel = switch (pass.status) {
+      BookingStatus.confirmed => 'Confirmed',
+      BookingStatus.inProgress => 'On trip',
+      BookingStatus.pending => 'Awaiting driver',
+      BookingStatus.cancelled => 'Cancelled',
+    };
+    final vehicleLine = ride.isBike
+        ? '${ride.carModel} · ${ride.plateNumber}'
+        : '${ride.carModel} · ${ride.plateNumber}';
+
     return Container(
-      height: 220,
+      height: 268,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         gradient: const LinearGradient(
@@ -131,7 +141,7 @@ class _PassFront extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -155,6 +165,27 @@ class _PassFront extends StatelessWidget {
                             ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: AppColors.lime.withValues(alpha: 0.55),
+                        ),
+                      ),
+                      child: Text(
+                        statusLabel,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                              color: AppColors.lime,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                    ),
                     const Spacer(),
                     Text(
                       '#${pass.bookingId}',
@@ -165,7 +196,7 @@ class _PassFront extends StatelessWidget {
                     ),
                   ],
                 ),
-                const Spacer(),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Expanded(
@@ -193,7 +224,7 @@ class _PassFront extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
                 Row(
                   children: [
                     Icon(Icons.schedule_rounded,
@@ -217,9 +248,52 @@ class _PassFront extends StatelessWidget {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Driver · ${ride.driverName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Vehicle · $vehicleLine',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w600,
+                            ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Your seats ${pass.seatsBooked} · '
+                        '${ride.seatsAvailable} left of ${ride.seatsTotal}',
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                              color: AppColors.lime,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 8),
                 Text(
-                  'Tap to flip · ${pass.seatsBooked} seat${pass.seatsBooked > 1 ? 's' : ''}',
+                  'Tap to flip for PIN & QR',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                         color: Colors.white54,
                       ),
@@ -244,7 +318,7 @@ class _PassBack extends StatelessWidget {
         'VIBERIDE|${pass.bookingId}|${pass.pickupPin}|${pass.ride.id}';
 
     return Container(
-      height: 220,
+      height: 268,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         color: AppColors.card,
@@ -276,15 +350,23 @@ class _PassBack extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  pass.ride.driverName,
+                  'Driver · ${pass.ride.driverName}',
                   style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w800,
                       ),
                 ),
                 Text(
                   '${pass.ride.carModel} · ${pass.ride.plateNumber}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                         color: AppColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                Text(
+                  'Seats left ${pass.ride.seatsAvailable}/${pass.ride.seatsTotal}',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: AppColors.text,
+                        fontWeight: FontWeight.w700,
                       ),
                 ),
                 const SizedBox(height: 8),

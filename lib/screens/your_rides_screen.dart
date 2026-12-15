@@ -9,8 +9,10 @@ import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_feedback.dart';
 import '../widgets/accept_ride_request_sheet.dart';
+import '../widgets/cancel_reason_sheet.dart';
 import '../widgets/flippable_pass_card.dart';
 import '../widgets/vehicle_type_badge.dart';
+import '../widgets/verify_ride_pin_sheet.dart';
 
 class YourRidesScreen extends StatefulWidget {
   const YourRidesScreen({super.key});
@@ -583,11 +585,13 @@ class _BookingActions extends StatelessWidget {
   Widget build(BuildContext context) {
     final statusColor = switch (pass.status) {
       BookingStatus.confirmed => AppColors.success,
+      BookingStatus.inProgress => AppColors.limeDeep,
       BookingStatus.pending => AppColors.warning,
       BookingStatus.cancelled => AppColors.muted,
     };
     final statusLabel = switch (pass.status) {
       BookingStatus.confirmed => 'Confirmed',
+      BookingStatus.inProgress => 'PIN verified · On trip',
       BookingStatus.pending => 'Awaiting driver',
       BookingStatus.cancelled =>
         pass.cancellationReason ?? 'Cancelled',
@@ -596,7 +600,8 @@ class _BookingActions extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (pass.status == BookingStatus.confirmed) ...[
+        if (pass.status == BookingStatus.confirmed ||
+            pass.status == BookingStatus.inProgress) ...[
           _ActiveRidePanel(pass: pass),
           const SizedBox(height: 10),
         ],
@@ -619,7 +624,7 @@ class _BookingActions extends StatelessWidget {
             const Spacer(),
             if (pass.status != BookingStatus.cancelled)
               TextButton(
-                onPressed: () {
+                onPressed: () async {
                   if (!context.mounted) return;
                   final hours = pass.ride.departureTime
                       .difference(DateTime.now())
@@ -629,7 +634,29 @@ class _BookingActions extends StatelessWidget {
                       : hours > 1
                           ? 'Partial refund'
                           : 'No refund · late cancel';
-                  context.read<AppState>().cancelBooking(pass.bookingId);
+                  final reason = await showCancelReasonSheet(
+                    context: context,
+                    title: 'Cancel your booking?',
+                    subtitle:
+                        'Tell the driver why you’re cancelling. Refund: $refund.',
+                    reasons: const [
+                      'Plans changed',
+                      'Found another ride',
+                      'Driver delay / no-show risk',
+                      'Price / seat issue',
+                      'Personal emergency',
+                      'Other',
+                    ],
+                  );
+                  if (reason == null ||
+                      reason.trim().isEmpty ||
+                      !context.mounted) {
+                    return;
+                  }
+                  context.read<AppState>().cancelBooking(
+                        pass.bookingId,
+                        reason: reason,
+                      );
                   if (!context.mounted) return;
                   showAppSnack(context, 'Cancelled · $refund');
                 },
@@ -809,10 +836,53 @@ class _ActiveRidePanel extends StatelessWidget {
                 ),
           ),
           const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Driver · ${pass.ride.driverName}',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Vehicle · ${pass.ride.carModel} · ${pass.ride.plateNumber}',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: Colors.white70,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  pass.status == BookingStatus.inProgress
+                      ? 'On trip · your seats ${pass.seatsBooked} · '
+                          '${pass.ride.seatsAvailable}/${pass.ride.seatsTotal} left'
+                      : 'Confirmed · your seats ${pass.seatsBooked} · '
+                          '${pass.ride.seatsAvailable}/${pass.ride.seatsTotal} left',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: AppColors.lime,
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
           Row(
             children: [
               Text(
-                'Ride Start OTP',
+                pass.status == BookingStatus.inProgress
+                    ? 'PIN verified'
+                    : 'Ride Start OTP · share with driver',
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Colors.white70,
                     ),
@@ -822,15 +892,22 @@ class _ActiveRidePanel extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                 decoration: BoxDecoration(
-                  color: AppColors.lime,
+                  color: pass.status == BookingStatus.inProgress
+                      ? Colors.white24
+                      : AppColors.lime,
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Text(
-                  pass.rideStartOtp,
+                  pass.status == BookingStatus.inProgress
+                      ? 'STARTED'
+                      : pass.rideStartOtp,
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w900,
-                        letterSpacing: 4,
-                        color: AppColors.charcoal,
+                        letterSpacing:
+                            pass.status == BookingStatus.inProgress ? 1 : 4,
+                        color: pass.status == BookingStatus.inProgress
+                            ? Colors.white
+                            : AppColors.charcoal,
                       ),
                 ),
               ),
@@ -1012,50 +1089,25 @@ class _PublishedRideCard extends StatelessWidget {
   final RideModel ride;
 
   Future<void> _confirmCancel(BuildContext context) async {
-    final confirmed = await showDialog<bool>(
+    final state = context.read<AppState>();
+    final booked = state.activeBookingsForRide(ride.id);
+    final reason = await showCancelReasonSheet(
       context: context,
-      builder: (ctx) {
-        return AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-          ),
-          title: const Text(
-            'Cancel this ride?',
-            style: TextStyle(fontWeight: FontWeight.w900),
-          ),
-          content: const Text(
-            'Passengers will no longer see this ride in search results.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(
-                'Keep Ride',
-                style: TextStyle(
-                  color: AppColors.charcoal,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text(
-                'Yes, Cancel',
-                style: TextStyle(
-                  color: Color(0xFFDC2626),
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+      title: 'Cancel published ride?',
+      subtitle: booked > 0
+          ? 'Reason is required. Booked passengers will see it on their pass.'
+          : 'Reason is required before this ride is removed from Explore.',
+      bookedCount: booked,
     );
-
-    if (confirmed != true || !context.mounted) return;
-    context.read<AppState>().cancelPublishedRide(ride.id);
+    if (reason == null || reason.trim().isEmpty || !context.mounted) return;
+    state.cancelPublishedRide(ride.id, reason: reason);
     if (!context.mounted) return;
-    showAppSnack(context, 'Ride cancelled');
+    showAppSnack(
+      context,
+      booked > 0
+          ? 'Ride cancelled · $booked passenger${booked == 1 ? '' : 's'} notified'
+          : 'Ride cancelled · reason saved',
+    );
   }
 
   @override
@@ -1102,6 +1154,15 @@ class _PublishedRideCard extends StatelessWidget {
                     _Chip(
                       text: ride.instantBook ? 'Instant' : 'Manual approve',
                     ),
+                    Builder(
+                      builder: (context) {
+                        final booked = context
+                            .watch<AppState>()
+                            .activeBookingsForRide(ride.id);
+                        if (booked <= 0) return const SizedBox.shrink();
+                        return _Chip(text: '$booked booked');
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -1131,6 +1192,161 @@ class _PublishedRideCard extends StatelessWidget {
               ),
             ],
           ),
+          Builder(
+            builder: (context) {
+              final passengers =
+                  context.watch<AppState>().activePassesForRide(ride.id);
+              if (passengers.isEmpty) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Passengers',
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                    ),
+                    const SizedBox(height: 6),
+                    for (final p in passengers)
+                      _DriverPassengerRow(pass: p),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DriverPassengerRow extends StatelessWidget {
+  const _DriverPassengerRow({required this.pass});
+
+  final BookedPass pass;
+
+  Future<void> _verifyPin(BuildContext context) async {
+    if (pass.status == BookingStatus.inProgress) {
+      showAppSnack(context, 'Already verified · ride in progress');
+      return;
+    }
+    if (pass.status != BookingStatus.confirmed) {
+      showAppSnack(context, 'Booking must be confirmed first');
+      return;
+    }
+    final pin = await showVerifyRidePinSheet(
+      context: context,
+      passengerName: pass.passengerName,
+      seats: pass.seatsBooked,
+    );
+    if (pin == null || !context.mounted) return;
+    final err = context.read<AppState>().verifyRideStartPin(
+          bookingId: pass.bookingId,
+          pin: pin,
+        );
+    if (!context.mounted) return;
+    if (err != null) {
+      showAppSnack(context, err);
+      return;
+    }
+    showAppSnack(
+      context,
+      'PIN verified · ${pass.passengerName} boarded',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final verified = pass.status == BookingStatus.inProgress;
+    final statusText = switch (pass.status) {
+      BookingStatus.inProgress => 'On trip',
+      BookingStatus.confirmed => 'Confirmed · awaiting PIN',
+      BookingStatus.pending => 'Pending',
+      BookingStatus.cancelled => 'Cancelled',
+    };
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: AppColors.lime.withValues(alpha: 0.35),
+            child: Text(
+              pass.passengerName.isNotEmpty
+                  ? pass.passengerName[0].toUpperCase()
+                  : 'P',
+              style: const TextStyle(
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+                color: AppColors.charcoal,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${pass.passengerName} · ${pass.seatsBooked} seat'
+                  '${pass.seatsBooked == 1 ? '' : 's'}',
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                ),
+                Text(
+                  statusText,
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: verified ? AppColors.success : AppColors.muted,
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (verified)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: AppColors.success.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                'Verified',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.success,
+                      fontWeight: FontWeight.w800,
+                    ),
+              ),
+            )
+          else if (pass.status == BookingStatus.confirmed)
+            ElevatedButton(
+              onPressed: () => _verifyPin(context),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppColors.charcoal,
+                foregroundColor: AppColors.lime,
+                elevation: 0,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                minimumSize: Size.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
+              ),
+              child: Text(
+                'Verify PIN',
+                style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: AppColors.lime,
+                      fontWeight: FontWeight.w900,
+                    ),
+              ),
+            ),
         ],
       ),
     );

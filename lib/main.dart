@@ -44,9 +44,12 @@ class VibeRideApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<AppState>.value(
       value: appState,
-      child: Consumer<AppState>(
-        builder: (context, state, _) {
-          final dark = state.darkMode;
+      // Only rebuild MaterialApp when darkMode flips — every other
+      // AppState notify (wallet, broadcast, KYC, …) must NOT recreate
+      // the navigator/theme ancestors (InheritedElement assertion).
+      child: Selector<AppState, bool>(
+        selector: (_, state) => state.darkMode,
+        builder: (context, dark, _) {
           AppColors.bind(dark ? Brightness.dark : Brightness.light);
           _applySystemUi(dark);
 

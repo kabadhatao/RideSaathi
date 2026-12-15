@@ -1312,6 +1312,7 @@ class AppState extends ChangeNotifier {
       bookedAt: DateTime.now(),
       status: BookingStatus.confirmed,
       asPassenger: true,
+      passengerName: userName,
     );
     _passes.insert(0, pass);
 
@@ -1387,6 +1388,7 @@ class AppState extends ChangeNotifier {
       pickupPin: '4821',
       bookedAt: DateTime.now().subtract(const Duration(minutes: 25)),
       status: BookingStatus.confirmed,
+      passengerName: userName,
     );
     _passes.insert(0, pass);
     _threads.insert(
@@ -1457,10 +1459,39 @@ class AppState extends ChangeNotifier {
   static bool _sameCalendarDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
+  /// Last segment after comma often is the city ("Dwarka, New Delhi" → new delhi).
+  static String _cityCore(String normalized) {
+    final parts = normalized
+        .split(RegExp(r'[,/|]'))
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList(growable: false);
+    return parts.isEmpty ? normalized : parts.last;
+  }
+
+  static String _canonCity(String core) {
+    const aliases = <String, String>{
+      'new delhi': 'delhi',
+      'nct of delhi': 'delhi',
+      'national capital territory': 'delhi',
+      'gurgaon': 'gurugram',
+      'bangalore': 'bengaluru',
+      'bombay': 'mumbai',
+      'madras': 'chennai',
+      'calcutta': 'kolkata',
+    };
+    return aliases[core] ?? core;
+  }
+
   static bool _cityMatches(String rideCity, String? query) {
     final q = _normCity(query);
     if (q.isEmpty) return true;
-    return _normCity(rideCity).contains(q);
+    final r = _normCity(rideCity);
+    if (r.contains(q) || q.contains(r)) return true;
+    final qc = _canonCity(_cityCore(q));
+    final rc = _canonCity(_cityCore(r));
+    if (qc.isEmpty || rc.isEmpty) return false;
+    return qc == rc || qc.contains(rc) || rc.contains(qc);
   }
 
   List<RideModel> searchRides({
@@ -1514,13 +1545,16 @@ class AppState extends ChangeNotifier {
           ride.tripMode == modeFilter ||
           (modeFilter == 'commute' && ride.distanceKm <= 80) ||
           (modeFilter == 'onetime' && ride.distanceKm > 80);
+      // Explicit From→To search must not be blocked by a sticky Community Pool chip.
       final communityOk = isMine ||
+          hasRouteQuery ||
           pool == null ||
           pool.isEmpty ||
           ride.communityPool == pool ||
           (pool == 'pink' && ride.womenOnly) ||
           (pool == 'it_park' && ride.corporateVerified);
       // Compare calendar day only (ignore time-of-day / formatting).
+      // If a date is set, still allow undated/past-midnight skew by matching local Y-M-D.
       final dateOk = date == null || _sameCalendarDay(ride.departureTime, date);
       return fromOk &&
           toOk &&
@@ -1588,6 +1622,7 @@ class AppState extends ChangeNotifier {
       pickupPin: pin,
       bookedAt: DateTime.now(),
       status: isInstant ? BookingStatus.confirmed : BookingStatus.pending,
+      passengerName: userName,
     );
     _passes.insert(0, pass);
 
@@ -1636,13 +1671,14 @@ class AppState extends ChangeNotifier {
     return pass;
   }
 
-  void cancelBooking(String bookingId) {
+  void cancelBooking(String bookingId, {String? reason}) {
     final i = _passes.indexWhere((p) => p.bookingId == bookingId);
     if (i == -1) return;
     final pass = _passes[i];
     if (pass.status == BookingStatus.cancelled) return;
 
-    if (pass.status == BookingStatus.confirmed) {
+    if (pass.status == BookingStatus.confirmed ||
+        pass.status == BookingStatus.inProgress) {
       final ri = _rides.indexWhere((r) => r.id == pass.ride.id);
       if (ri != -1) {
         _rides[ri] = _rides[ri].copyWith(
@@ -1651,13 +1687,58 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    _passes[i] = pass.copyWith(status: BookingStatus.cancelled);
+    final note = (reason ?? '').trim();
+    _passes[i] = pass.copyWith(
+      status: BookingStatus.cancelled,
+      cancellationReason: note.isEmpty ? null : note,
+    );
     notifyListeners();
   }
 
+  /// Driver enters passenger's Ride Start OTP at boarding.
+  /// Returns null on success, or an error message.
+  String? verifyRideStartPin({
+    required String bookingId,
+    required String pin,
+  }) {
+    final entered = pin.trim();
+    if (entered.length != 4 || int.tryParse(entered) == null) {
+      return 'Enter the 4-digit OTP from the passenger';
+    }
+    final i = _passes.indexWhere((p) => p.bookingId == bookingId);
+    if (i == -1) return 'Booking not found';
+    final pass = _passes[i];
+    if (pass.status == BookingStatus.cancelled) {
+      return 'This booking was cancelled';
+    }
+    if (pass.status == BookingStatus.pending) {
+      return 'Approve the booking before starting';
+    }
+    if (pass.status == BookingStatus.inProgress) {
+      return 'PIN already verified · ride in progress';
+    }
+    if (entered != pass.pickupPin) {
+      return 'Incorrect OTP · ask passenger again';
+    }
+    _passes[i] = pass.copyWith(status: BookingStatus.inProgress);
+    notifyListeners();
+    return null;
+  }
+
+  /// Active (non-cancelled) passenger bookings for a published ride.
+  int activeBookingsForRide(String rideId) =>
+      activePassesForRide(rideId).length;
+
+  List<BookedPass> activePassesForRide(String rideId) => _passes
+      .where((p) => p.ride.id == rideId && p.status != BookingStatus.cancelled)
+      .toList(growable: false);
+
   /// Driver cancels a published ride: remove from searchable list + driver tab,
-  /// and mark related passenger bookings as cancelled by driver.
-  void cancelPublishedRide(String rideId) {
+  /// and mark related passenger bookings as cancelled with the driver's reason.
+  void cancelPublishedRide(String rideId, {required String reason}) {
+    final note = reason.trim();
+    if (note.isEmpty) return;
+
     final ri = _rides.indexWhere((r) => r.id == rideId);
     if (ri == -1) return;
     final ride = _rides[ri];
@@ -1671,7 +1752,7 @@ class AppState extends ChangeNotifier {
       if (pass.status == BookingStatus.cancelled) continue;
       _passes[i] = pass.copyWith(
         status: BookingStatus.cancelled,
-        cancellationReason: 'Cancelled by driver',
+        cancellationReason: 'Driver cancelled · $note',
         ride: ride,
       );
     }
@@ -1879,6 +1960,21 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Single notify for Admin Settings sheet — avoids triple rebuilds mid-pop.
+  void saveAdminCommandSettings({
+    required String pin,
+    required String referralCode,
+    required int referralRewardInr,
+  }) {
+    final nextPin = pin.trim();
+    if (nextPin.length >= 4) adminPin = nextPin;
+    final nextCode = referralCode.trim().toUpperCase();
+    if (nextCode.isNotEmpty) this.referralCode = nextCode;
+    this.referralRewardInr = referralRewardInr.clamp(0, 5000);
+    _saveAdminSettings();
+    notifyListeners();
+  }
+
   void toggleRideBoost(String rideId) {
     if (_boostedRideIds.contains(rideId)) {
       _boostedRideIds.remove(rideId);
@@ -1900,7 +1996,7 @@ class AppState extends ChangeNotifier {
   }
 
   void adminRemoveRide(String rideId) {
-    cancelPublishedRide(rideId);
+    cancelPublishedRide(rideId, reason: 'Removed by admin');
     _rides.removeWhere((r) => r.id == rideId);
     _boostedRideIds.remove(rideId);
     _saveAdminSettings();
