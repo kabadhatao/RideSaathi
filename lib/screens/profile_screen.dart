@@ -17,6 +17,7 @@ import '../widgets/rc_verification_sheet.dart';
 import '../widgets/selfie_verification_sheet.dart';
 import '../widgets/work_email_sheet.dart';
 import 'admin_panel_screen.dart';
+import 'backend_connection_screen.dart';
 import 'voice_control_hub_screen.dart';
 import 'wallet_screen.dart';
 
@@ -235,6 +236,13 @@ class _ProfileScreenState extends State<ProfileScreen>
         Navigator.of(context).push(
           MaterialPageRoute<void>(
             builder: (_) => const VoiceControlHubScreen(),
+          ),
+        );
+        return;
+      case 'Open backend connection':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => const BackendConnectionScreen(),
           ),
         );
         return;
@@ -2440,6 +2448,23 @@ class _PrefsSection extends StatelessWidget {
             onTap: () {
               FocusManager.instance.primaryFocus?.unfocus();
               onAction('Open voice control hub');
+            },
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.cloud_sync_rounded, color: AppColors.muted),
+            title: Text(
+              'Backend Connection',
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.text,
+              ),
+            ),
+            subtitle: const Text('Node API · PostgreSQL · sign in'),
+            trailing: Icon(Icons.chevron_right_rounded, color: AppColors.muted),
+            onTap: () {
+              FocusManager.instance.primaryFocus?.unfocus();
+              onAction('Open backend connection');
             },
           ),
         ],

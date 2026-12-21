@@ -1,0 +1,105 @@
+// Row -> JSON mappers (camelCase, matching the Flutter models).
+
+export const mapUser = (r) => ({
+  id: r.id,
+  name: r.name,
+  phone: r.phone,
+  email: r.email,
+  role: r.role,
+  rating: r.rating,
+  tripsCompleted: r.trips_completed,
+  isVerified: r.is_verified,
+  createdAt: r.created_at,
+});
+
+export const mapRide = (r) => ({
+  id: r.id,
+  driverId: r.driver_id,
+  driverName: r.driver_name,
+  driverRating: r.driver_rating,
+  driverTripsCompleted: r.driver_trips,
+  driverVerified: r.driver_verified,
+  fromCity: r.from_city,
+  toCity: r.to_city,
+  fromPoint: r.from_point,
+  toPoint: r.to_point,
+  departureTime: r.departure_time,
+  priceInr: r.price_inr,
+  seatsTotal: r.seats_total,
+  seatsAvailable: r.seats_available,
+  vehicleType: r.vehicle_type,
+  carModel: r.car_model,
+  carColor: r.car_color,
+  plateNumber: r.plate_number,
+  helmetProvided: r.helmet_provided,
+  vibeTags: r.vibe_tags,
+  womenOnly: r.women_only,
+  instantBook: r.instant_book,
+  distanceKm: r.distance_km,
+  durationLabel: r.duration_label,
+  driverNote: r.driver_note,
+  status: r.status,
+  createdAt: r.created_at,
+});
+
+export const mapBooking = (r) => ({
+  id: r.id,
+  rideId: r.ride_id,
+  passengerId: r.passenger_id,
+  passengerName: r.passenger_name,
+  seats: r.seats,
+  totalInr: r.total_inr,
+  pickupPin: r.pickup_pin,
+  status: r.status,
+  cancellationReason: r.cancellation_reason,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at,
+  ...(r.ride_id && r.from_city
+    ? {
+        ride: {
+          id: r.ride_id,
+          driverId: r.driver_id,
+          driverName: r.driver_name,
+          fromCity: r.from_city,
+          toCity: r.to_city,
+          departureTime: r.departure_time,
+          vehicleType: r.vehicle_type,
+          carModel: r.car_model,
+          plateNumber: r.plate_number,
+          status: r.ride_status,
+        },
+      }
+    : {}),
+});
+
+export const mapRequest = (r) => ({
+  id: r.id,
+  passengerId: r.passenger_id,
+  passengerName: r.passenger_name,
+  fromCity: r.from_city,
+  toCity: r.to_city,
+  date: r.travel_date,
+  timeWindow: r.time_window,
+  seats: r.seats,
+  vehiclePref: r.vehicle_pref,
+  maxBudget: r.max_budget,
+  note: r.note,
+  status: r.status,
+  acceptedRideId: r.accepted_ride_id,
+  acceptedBookingId: r.accepted_booking_id,
+  acceptedDriverId: r.accepted_driver_id,
+  acceptedDriverName: r.accepted_driver_name ?? null,
+  acceptedPickupPin: r.accepted_pickup_pin ?? null,
+  createdAt: r.created_at,
+});
+
+export const mapReview = (r) => ({
+  id: r.id,
+  bookingId: r.booking_id,
+  authorId: r.author_id,
+  authorName: r.author_name,
+  targetId: r.target_id,
+  rating: r.rating,
+  comment: r.comment,
+  createdAt: r.created_at,
+});
